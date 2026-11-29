@@ -26,6 +26,30 @@ class MolitError(RuntimeError):
     pass
 
 
+# 진단: 정상 응답(resultCode 통과)인데 거래가 0건으로 파싱된 응답의 표본.
+# 2026-11-28 부터 3종 API 가 예외 없이 전 지역 0건을 돌려준 장애의 원인 파악용.
+# 'item 원소는 있는데 파싱 0건'(필드명 변경) 표본을 우선 보관한다.
+EMPTY_DIAG: dict = {"empty_pages": 0, "raw_items_dropped": 0, "sample": "", "sample_kind": ""}
+
+
+def _note_empty(xml_text: str) -> None:
+    EMPTY_DIAG["empty_pages"] += 1
+    try:
+        root = ET.fromstring(xml_text)
+        items = list(root.iter("item"))
+    except ET.ParseError:
+        items = []
+    if items:
+        EMPTY_DIAG["raw_items_dropped"] += len(items)
+        if EMPTY_DIAG["sample_kind"] != "items-dropped":
+            tags = [child.tag for child in items[0]]
+            EMPTY_DIAG["sample_kind"] = "items-dropped"
+            EMPTY_DIAG["sample"] = f"item {len(items)}개 전부 파싱 탈락. 첫 item 태그: {tags}"
+    elif not EMPTY_DIAG["sample"]:
+        EMPTY_DIAG["sample_kind"] = "no-items"
+        EMPTY_DIAG["sample"] = " ".join(xml_text[:800].split())
+
+
 @dataclass(frozen=True)
 class Trade:
     """실거래 1건. 유형별 고유 항목은 extra 에 담는다."""
@@ -120,6 +144,8 @@ def fetch_month(session, endpoint: str, sgg_code: str, ym: str, parser) -> list[
             },
         )
         rows = parser(body, sgg_code)
+        if page == 1 and not rows:
+            _note_empty(body)
         collected.extend(rows)
         if page * NUM_OF_ROWS >= total_count(body) or not rows:
             break
