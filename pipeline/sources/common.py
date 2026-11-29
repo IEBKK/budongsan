@@ -93,6 +93,15 @@ def as_float(value: str) -> float | None:
 
 
 def check_result_code(root: ET.Element) -> None:
+    # data.go.kr 게이트웨이 오류 봉투: HTTP 200 + <OpenAPI_ServiceResponse><cmmMsgHeader>.
+    # resultCode 가 없어 예전엔 '정상 빈 응답'으로 통과됐다 → 2026-11-28 부터 전 지역 0건이
+    # 배포된 장애(returnReasonCode 04 HTTP_ERROR = 제공기관 서버 오류). 반드시 오류로 올린다.
+    reason = root.find(".//returnReasonCode")
+    if root.tag == "OpenAPI_ServiceResponse" or reason is not None:
+        code = (reason.text or "").strip() if reason is not None and reason.text else "?"
+        err = (root.findtext(".//errMsg") or "").strip()
+        auth = (root.findtext(".//returnAuthMsg") or "").strip()
+        raise MolitError(f"게이트웨이 오류 returnReasonCode={code} errMsg={err} {auth}".rstrip())
     el = root.find(".//resultCode")
     # 03(NODATA)은 '해당 조건에 데이터 없음'이라 정상 빈 응답으로 취급한다.
     if el is not None and el.text and el.text.strip() not in ("00", "000", "03"):
