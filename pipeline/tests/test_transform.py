@@ -180,6 +180,15 @@ def test_zero_deal_guard() -> None:
     check("지역이 적으면 판정 보류", build.zero_deal_suspicious(2, 0, False), False)
     check("모의 실행은 제외", build.zero_deal_suspicious(36, 0, True), False)
 
+    envelope = ('<?xml version="1.0" encoding="UTF-8"?><OpenAPI_ServiceResponse><cmmMsgHeader>'
+                '<errMsg>HTTP_ERROR</errMsg><returnAuthMsg>HTTP 에러</returnAuthMsg>'
+                '<returnReasonCode>04</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>')
+    try:
+        molit_apt.parse(envelope)
+        check("게이트웨이 오류 봉투 → 예외", "통과", "MolitError")
+    except common.MolitError as exc:
+        check("게이트웨이 오류 봉투 → 예외", "returnReasonCode=04" in str(exc), True)
+
     saved = dict(common.EMPTY_DIAG)
     try:
         common.EMPTY_DIAG.update(empty_pages=0, raw_items_dropped=0, sample="", sample_kind="")
