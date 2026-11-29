@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from . import config, mock, transform
 from .geocode import Geocoder
 from .sources import molit_apt, molit_commercial, molit_land, onbid
-from .sources.common import redact_keys
+from .sources.common import EMPTY_DIAG, redact_keys
 
 KST = timezone(timedelta(hours=9))
 SIZE_WARN_BYTES = 1_000_000  # 3.4 파일당 목표 크기
@@ -61,6 +61,29 @@ def save_seen(seen: dict[str, str], keep_keys: set[str]) -> None:
     )
 
 
+# 2026-11-28~29: 3종 API 가 예외 없이 전 지역 0건을 돌려줬고, 빈 파일이 그대로 커밋·배포됐다.
+# 시군구 여러 곳 × 롤링 3개월이 통째로 0건인 건 사실상 불가능하므로 API 이상으로 본다.
+ZERO_DEAL_MIN_REGIONS = 5
+ZERO_DEAL_REASON = "정상 응답이나 전 지역 0건 — API 이상 의심, 기존 자료 유지"
+
+
+def zero_deal_suspicious(regions_ok: int, deal_total: int, is_mock: bool) -> bool:
+    return not is_mock and regions_ok >= ZERO_DEAL_MIN_REGIONS and deal_total == 0
+
+
+def print_empty_diag(kind: str, regions_ok: int) -> None:
+    diag = EMPTY_DIAG
+    print(
+        f"::error::[{kind}] 응답은 정상인데 {regions_ok}개 지역 전부 0건 — 파일을 쓰지 않는다 (기존 자료 유지)",
+        file=sys.stderr,
+    )
+    print(
+        f"  진단: 빈 첫 페이지 {diag['empty_pages']}회 / 파싱 탈락 item {diag['raw_items_dropped']}개 / 표본({diag['sample_kind']}):",
+        file=sys.stderr,
+    )
+    print(f"  {redact_keys(diag['sample'])}", file=sys.stderr)
+
+
 def collect_trade_type(
     kind: str, regions, months, args, session, geocoder
 ) -> tuple[int, int, list[str]]:
@@ -74,6 +97,8 @@ def collect_trade_type(
     total_deals = 0
     total_bytes = 0
 
+    # 1단계: 전 지역을 먼저 받아 둔다. 파일은 0건 가드를 통과한 뒤에만 쓴다.
+    fetched: list[tuple[int, object, list]] = []
     for idx, region in enumerate(regions, 1):
         try:
             if args.mock:
@@ -88,7 +113,16 @@ def collect_trade_type(
             print(f"  [{idx}/{len(regions)}] {region.name} 실패: {reason}", file=sys.stderr)
             failed.append(f"{kind}/{region.code} {region.name}: {reason}")
             continue
+        fetched.append((idx, region, deals))
 
+    if zero_deal_suspicious(len(fetched), sum(len(d) for _, _, d in fetched), args.mock):
+        print_empty_diag(kind, len(fetched))
+        for _, region, _ in fetched:
+            failed.append(f"{kind}/{region.code} {region.name}: {ZERO_DEAL_REASON}")
+        return 0, 0, failed
+
+    # 2단계: 지오코딩·파일 쓰기
+    for idx, region, deals in fetched:
         items = transform.build_trade_items(
             deals, region, lambda d, r=region: geocoder.resolve(r, d.umd, d.jibun), kind=kind
         )
@@ -270,6 +304,11 @@ def main(argv: list[str] | None = None) -> int:
     # 시도한 수집 단위(유형×지역 + 공매)가 전부 실패했을 때만 실패 처리한다.
     # assemble 잡은 --tolerate-failures 로 계속 간다: 공매가 죽어도(러너 IP 차단 등)
     # 권역 아티팩트로 병합된 거래 데이터를 조립·커밋하는 게 우선이다.
+    # 0건 가드는 유형 하나만 걸려도 실패 처리한다 — '성공'으로 끝나면 아무도 모른다.
+    if any(ZERO_DEAL_REASON in f for f in failed) and not args.tolerate_failures:
+        print("\n실거래 0건 가드에 걸렸다. 파이프라인 실패로 처리한다.", file=sys.stderr)
+        return 1
+
     attempted = sum(1 for k in kinds if k in TRADE_TYPES) * len(regions) + (1 if "auction" in kinds else 0)
     if attempted and len(failed) >= attempted and not args.tolerate_failures:
         print("\n수집이 전량 실패했다. 파이프라인 실패로 처리한다.", file=sys.stderr)

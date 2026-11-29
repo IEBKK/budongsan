@@ -171,8 +171,32 @@ def test_geocode_retry() -> None:
     check("지오코딩 비활성이면 재조회 안 함", asked, [])
 
 
+def test_zero_deal_guard() -> None:
+    from .. import build
+    from ..sources import common
+
+    check("전 지역 0건 → 의심", build.zero_deal_suspicious(36, 0, False), True)
+    check("거래 있으면 통과", build.zero_deal_suspicious(36, 1, False), False)
+    check("지역이 적으면 판정 보류", build.zero_deal_suspicious(2, 0, False), False)
+    check("모의 실행은 제외", build.zero_deal_suspicious(36, 0, True), False)
+
+    saved = dict(common.EMPTY_DIAG)
+    try:
+        common.EMPTY_DIAG.update(empty_pages=0, raw_items_dropped=0, sample="", sample_kind="")
+        common._note_empty("<response><header><resultCode>000</resultCode></header><body><items/></body></response>")
+        check("빈 응답 표본 기록", common.EMPTY_DIAG["sample_kind"], "no-items")
+        common._note_empty("<response><body><items><item><newAmt>1</newAmt></item></items></body></response>")
+        check("파싱 탈락 표본 우선", common.EMPTY_DIAG["sample_kind"], "items-dropped")
+        check("탈락 item 태그 기록", "newAmt" in common.EMPTY_DIAG["sample"], True)
+        check("빈 페이지 카운트", common.EMPTY_DIAG["empty_pages"], 2)
+    finally:
+        common.EMPTY_DIAG.clear()
+        common.EMPTY_DIAG.update(saved)
+
+
 def main() -> int:
-    for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry):
+    for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
+               test_zero_deal_guard):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")

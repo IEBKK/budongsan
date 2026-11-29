@@ -1,0 +1,69 @@
+# MOLIT 실거래가 API 3종의 원본 응답을 한 번씩 찍어 보는 진단용 (수동 실행, 커밋 없음).
+# 2026-11-28 부터 3종이 예외 없이 전 지역 0건을 돌려준 장애 조사용으로 만들었다.
+# API 당 1회 호출이라 쿼터 영향은 무시할 수준이다. 인증키는 로그에서 가린다.
+name: diagnose-molit
+
+on:
+  workflow_dispatch:
+    inputs:
+      lawd_cd:
+        description: '시군구 코드'
+        default: '11680'
+      deal_ymd:
+        description: '계약년월 YYYYMM'
+        default: '202610'
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.12' }
+      - run: pip install -r pipeline/requirements.txt
+      - name: 원본 응답 확인
+        env:
+          MOLIT_SERVICE_KEY: ${{ secrets.MOLIT_SERVICE_KEY }}
+          LAWD_CD: ${{ inputs.lawd_cd }}
+          DEAL_YMD: ${{ inputs.deal_ymd }}
+        run: |
+          python - <<'PY'
+          import os, xml.etree.ElementTree as ET
+          import requests
+          from pipeline import config
+          from pipeline.sources import molit_apt, molit_commercial, molit_land
+          from pipeline.sources.common import redact_keys
+
+          s = requests.Session()
+          s.headers["User-Agent"] = "budongsan-dashboard/0.2 (+github actions)"
+          params = {"serviceKey": config.MOLIT_SERVICE_KEY, "LAWD_CD": os.environ["LAWD_CD"],
+                    "DEAL_YMD": os.environ["DEAL_YMD"], "pageNo": 1, "numOfRows": 10}
+          for mod in (molit_apt, molit_commercial, molit_land):
+              print(f"\n===== {mod.__name__.rsplit('.', 1)[1]} {mod.ENDPOINT.rsplit('/', 1)[1]}")
+              try:
+                  r = s.get(mod.ENDPOINT, params=params, timeout=30)
+              except Exception as exc:
+                  print("요청 실패:", redact_keys(str(exc)))
+                  continue
+              print("HTTP", r.status_code, "| Content-Type:", r.headers.get("Content-Type"))
+              body = r.text
+              try:
+                  root = ET.fromstring(body)
+                  items = list(root.iter("item"))
+                  pick = lambda t: (root.findtext(f".//{t}") or "").strip()
+                  print("resultCode:", pick("resultCode"), "| resultMsg:", pick("resultMsg"),
+                        "| totalCount:", pick("totalCount"), "| item:", len(items))
+                  if items:
+                      print("첫 item 태그:", [c.tag for c in items[0]])
+                  try:
+                      print("파서 결과:", len(mod.parse(body, os.environ["LAWD_CD"])), "건")
+                  except Exception as exc:
+                      print("파서 예외:", redact_keys(str(exc)))
+              except ET.ParseError as exc:
+                  print("XML 아님:", exc)
+              print("본문 앞부분:", redact_keys(" ".join(body[:1500].split())))
+          PY
