@@ -28,7 +28,42 @@ permissions:
   contents: write
 
 jobs:
+  # 예약 실행이 수 시간~하루 가까이 늦거나 아예 빠지는 일이 있어(2026-12) 수동 실행으로 메우는데,
+  # 그 뒤에 늦은 예약이 들어오면 같은 날 두 번 수집해 API 일일 쿼터(1,000회/API, 1회 ≈810회)를 넘길 수 있다.
+  # → 예약 실행은 오늘(KST) 자동 갱신 커밋이 이미 main 에 있으면 수집 없이 끝낸다. 수동 실행은 항상 돈다.
+  # 'Re-run failed jobs' 때 outputs 가 비어 와도 skip 은 'true' 가 아니므로 수집은 정상 진행된다.
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 50
+      - name: 오늘 자동 갱신 여부 확인
+        id: check
+        run: |
+          today=$(TZ=Asia/Seoul date +%Y-%m-%d)
+          if [ "${{ github.event_name }}" != 'schedule' ]; then
+            echo "수동 실행(${{ github.event_name }}) — 확인 없이 진행"
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # 체크아웃 sha 는 실행 생성 시점 것이라, 동시성 큐에서 기다리는 사이 들어온 커밋을 못 본다 → 새로 받는다.
+          git fetch -q --depth=50 origin main
+          hit=$(git log FETCH_HEAD --format='%h %s' --fixed-strings --grep="data: $today 자동 갱신" | head -1)
+          if [ -n "$hit" ]; then
+            echo "::notice::오늘($today) 자동 갱신 커밋이 이미 있음 ($hit) — 중복 수집을 막기 위해 이번 예약 실행은 건너뜀"
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "오늘($today) 자동 갱신 커밋 없음 — 수집 진행"
+            echo 'skip=false' >> "$GITHUB_OUTPUT"
+          fi
+
   collect:
+    needs: gate
+    if: ${{ needs.gate.outputs.skip != 'true' }}
     strategy:
       fail-fast: false # 한 권역 실패가 다른 권역을 취소하지 않게
       matrix:
@@ -100,9 +135,10 @@ jobs:
           retention-days: 3
 
   assemble:
-    needs: collect
+    needs: [gate, collect]
     # 일부 권역이 실패해도 성공한 권역만으로 조립한다 (빠진 지역은 staleCount 로 드러난다).
-    if: ${{ !cancelled() }}
+    # 게이트가 건너뛴 날은 collect 가 skip 되므로 조립(공매 수집·커밋)도 하지 않는다.
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
     runs-on: ubuntu-latest
