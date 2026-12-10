@@ -203,9 +203,37 @@ def test_zero_deal_guard() -> None:
         common.EMPTY_DIAG.update(saved)
 
 
+def test_search_index() -> None:
+    import json
+    import tempfile
+    from .. import build, config
+
+    complexes = [{"id": "abc", "name": "래미안", "umd": "역삼동", "lat": 37.1234567, "lng": 127.7654321}]
+    g = transform.build_search_index(GANGNAM, complexes)
+    check("검색 묶음 시군구", (g["c"], g["r"]), ("11680", "강남구"))
+    check("검색 항목 배열·좌표 5자리", g["items"], [["abc", "래미안", "역삼동", 37.12346, 127.76543]])
+
+    busan = Region(code="26350", sido="부산광역시", name="해운대구", lat=35.16, lng=129.16)
+    saved = config.OUT_DIR
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            config.OUT_DIR = Path(tmp)
+            (Path(tmp) / "search").mkdir()
+            (Path(tmp) / "search" / "99.json").write_text("{}")  # 사라진 시도의 낡은 파일
+            (Path(tmp) / "search-index.json").write_text("{}")  # 분할 전 단일 파일
+            build.write_search_index([g, transform.build_search_index(busan, complexes * 2)])
+            files = sorted(f.name for f in (Path(tmp) / "search").glob("*.json"))
+            check("시도별 파일 + 목록", files, ["11.json", "26.json", "index.json"])
+            manifest = json.loads((Path(tmp) / "search" / "index.json").read_text())
+            check("목록 내용", manifest, {"count": 3, "shards": [{"k": "11", "n": 1}, {"k": "26", "n": 2}]})
+            check("분할 전 단일 파일 제거", (Path(tmp) / "search-index.json").exists(), False)
+        finally:
+            config.OUT_DIR = saved
+
+
 def main() -> int:
     for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
-               test_zero_deal_guard):
+               test_zero_deal_guard, test_search_index):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")

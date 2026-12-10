@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchSearchIndex } from '../lib/api'
 import type { SearchItem } from '../types'
 
@@ -10,17 +10,31 @@ interface Props {
 
 export default function SearchBox({ onPick, hero }: Props) {
   const [query, setQuery] = useState('')
-  const [items, setItems] = useState<SearchItem[] | null>(null)
+  // 시도별 파일을 목록 순서 그대로 둔다 — 도착 순서와 무관하게 결과 순서가 일정하도록.
+  const [chunks, setChunks] = useState<SearchItem[][] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const requested = useRef(false)
+  const items = useMemo(() => (chunks ? chunks.flat() : null), [chunks])
   const [open, setOpen] = useState(false)
   const boxRef = useRef<HTMLDivElement>(null)
 
-  // 검색 인덱스는 전국 1파일이라 첫 입력 시점에 한 번만 받아온다 (3.3).
+  // 검색 인덱스(시도별 파일)는 첫 입력 시점에 한 번만 받아온다 (3.3).
+  // 도착한 시도부터 바로 검색되도록 파일마다 이어 붙인다.
   useEffect(() => {
-    if (!query || items) return
-    fetchSearchIndex()
-      .then((d) => setItems(d.items))
-      .catch(() => setItems([]))
-  }, [query, items])
+    if (!query || requested.current) return
+    requested.current = true
+    setChunks([])
+    setLoading(true)
+    fetchSearchIndex((idx, chunk) =>
+      setChunks((prev) => {
+        const next = prev ? prev.slice() : []
+        next[idx] = chunk
+        return next
+      }),
+    )
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [query])
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -50,8 +64,8 @@ export default function SearchBox({ onPick, hero }: Props) {
       />
       {open && q && (
         <ul className="search-results">
-          {!items && <li className="search-empty">인덱스 불러오는 중…</li>}
-          {items && !results.length && <li className="search-empty">검색 결과가 없습니다.</li>}
+          {loading && !results.length && <li className="search-empty">인덱스 불러오는 중…</li>}
+          {!loading && items && !results.length && <li className="search-empty">검색 결과가 없습니다.</li>}
           {results.map((it) => (
             <li key={it.i}>
               <button

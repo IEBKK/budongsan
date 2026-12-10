@@ -301,6 +301,17 @@ export interface Filters {
   minFailCount: number | null
 }
 
+/** search/{시도}.json — 시군구 묶음, 항목은 [id, 단지명, 읍면동, 위도, 경도] */
+export interface SearchShard {
+  regions: { c: string; r: string; items: [string, string, string, number, number][] }[]
+}
+
+/** search/index.json — 시도별 파일 목록 */
+export interface SearchManifest {
+  count: number
+  shards: { k: string; n: number }[]
+}
+
 export interface SearchItem {
   i: string
   n: string

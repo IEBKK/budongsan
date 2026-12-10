@@ -90,7 +90,8 @@ pipeline/               # 수집 → 집계 → JSON (Python 표준 라이브러
 web/                    # React + Vite + TS, Leaflet + supercluster + Recharts
   public/data/          #   파이프라인 산출물. 빌드 시 dist/data 로 그대로 복사된다
                         #   apt|commercial|land/{시군구코드}.json, auction/onbid.json,
-                        #   summary/{유형}.json, meta.json, search-index.json, screener.json
+                        #   summary/{유형}.json, meta.json, screener.json,
+                        #   search/index.json + search/{시도코드}.json (단지 검색, 시도별 분할)
   src/hooks/useVisibleData.ts  # 화면 영역 → 필요한 시군구 JSON 만 lazy load
   src/components/MapView.tsx   # Leaflet 직접 제어 (클러스터링·마커)
   src/components/ScreenerPanel.tsx, CoachPanel.tsx  # 스크리너·코칭 탭 (문장은 전부 파이프라인 생성)

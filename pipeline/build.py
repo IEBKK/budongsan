@@ -43,6 +43,37 @@ def write_json(path, payload) -> int:
     return size
 
 
+def write_search_index(groups: list[dict]) -> int:
+    """검색 인덱스를 시도(코드 앞 2자리)별 파일로 나눠 쓴다.
+
+    search/index.json 이 파일 목록이고, 프런트는 첫 입력 때 전부 병렬로 받는다.
+    시도 개편으로 사라진 파일이 남지 않게 디렉터리를 비우고 다시 쓴다.
+    """
+    out_dir = config.OUT_DIR / "search"
+    if out_dir.exists():
+        for old in out_dir.glob("*.json"):
+            old.unlink()
+    legacy = config.OUT_DIR / "search-index.json"  # 분할 전 단일 파일
+    if legacy.exists():
+        legacy.unlink()
+
+    by_sido: dict[str, list[dict]] = {}
+    for g in groups:
+        by_sido.setdefault(g["c"][:2], []).append(g)
+
+    total = 0
+    shards = []
+    for sido in sorted(by_sido):
+        regions = by_sido[sido]
+        total += write_json(out_dir / f"{sido}.json", {"regions": regions})
+        shards.append({"k": sido, "n": sum(len(g["items"]) for g in regions)})
+    total += write_json(
+        out_dir / "index.json",
+        {"count": sum(s["n"] for s in shards), "shards": shards},
+    )
+    return total
+
+
 def load_seen() -> dict[str, str]:
     if AUCTION_SEEN_PATH.exists():
         try:
@@ -154,7 +185,7 @@ def rebuild_outputs(today_iso: str) -> tuple[dict, list, dict, list[str]]:
     """
     all_regions = config.load_regions(filtered=False)
     summaries: dict[str, list[dict]] = {}
-    search_index: list[dict] = []
+    search_index: list[dict] = []  # 시군구별 묶음 (transform.build_search_index)
     disk_counts: dict[str, int] = {}
     stale: list[str] = []
 
@@ -173,7 +204,8 @@ def rebuild_outputs(today_iso: str) -> tuple[dict, list, dict, list[str]]:
             entries.append(transform.build_region_summary(region, data["items"], data["months"]))
             if kind == "apt":
                 # 검색 인덱스는 단지명 검색이 의미 있는 아파트만 담는다 (파일 크기 억제).
-                search_index.extend(transform.build_search_index(region, data["items"]))
+                if data["items"]:
+                    search_index.append(transform.build_search_index(region, data["items"]))
             if data.get("generatedAt", "")[:10] != today_iso:
                 stale.append(f"{kind}/{region.code} {region.name}: {data.get('generatedAt', '?')[:10]} 자료")
         if entries:
@@ -374,7 +406,7 @@ def main(argv: list[str] | None = None) -> int:
             config.OUT_DIR / "summary" / "nation.json", {"regions": summaries["apt"]}
         )
     if search_index:
-        total_bytes += write_json(config.OUT_DIR / "search-index.json", {"items": search_index})
+        total_bytes += write_search_index(search_index)
 
     # 수익 스크리너 — 실거래(급매 신호)×공매(수익 랭킹). 디스크 전체 기준 재계산.
     from . import screener as screener_mod
