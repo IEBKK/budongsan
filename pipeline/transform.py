@@ -202,19 +202,22 @@ def build_region_summary(region, complexes: list[dict], months: list[str]) -> di
     }
 
 
-def build_search_index(region, complexes: list[dict]) -> list[dict]:
-    """검색 인덱스는 전국 1파일이므로 필드를 짧게 유지한다 (3.3)."""
-    return [
-        {
-            "i": c["id"],
-            "n": c["name"],
-            "a": f"{region.name} {c['umd']}",
-            "c": region.code,
-            "y": c["lat"],
-            "x": c["lng"],
-        }
-        for c in complexes
-    ]
+def build_search_index(region, complexes: list[dict]) -> dict:
+    """시군구 1곳의 검색 인덱스 묶음.
+
+    전국 단지 수가 2만에 가까워 1파일(2.3MB)이 파일당 목표(1MB)를 넘으므로, 시도별
+    파일(search/{시도}.json)로 나눠 쓴다. 키를 반복하지 않도록 항목은 배열
+    [id, 단지명, 읍면동, 위도, 경도] 이고, 시군구 코드·이름은 묶음에 한 번만 둔다.
+    좌표는 소수 5자리(약 1m)면 지도 이동에 충분하다.
+    """
+    return {
+        "c": region.code,
+        "r": region.name,
+        "items": [
+            [c["id"], c["name"], c["umd"], round(c["lat"], 5), round(c["lng"], 5)]
+            for c in complexes
+        ],
+    }
 
 
 # ── 경매·공매 (PRD 3.2-D Phase 1: 온비드 공매) ──────────────────────────
