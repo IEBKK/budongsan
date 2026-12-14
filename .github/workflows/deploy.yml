@@ -25,7 +25,14 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # daily-data 의 'Re-run failed jobs' 는 같은 run 에서 이 잡을 다시 돌려 pages 아티팩트를 하나 더 올린다.
+    # 이름이 둘 다 'github-pages' 면 deploy-pages 가 "Multiple artifacts" 로 실패하므로(2026-12-14)
+    # 시도 번호를 붙이고, deploy 잡은 이 출력으로 이름을 받는다(deploy 만 재실행돼도 직전 build 의 이름을 씀).
+    outputs:
+      artifact: ${{ steps.name.outputs.artifact }}
     steps:
+      - id: name
+        run: echo "artifact=github-pages-${{ github.run_attempt }}" >> "$GITHUB_OUTPUT"
       # ref 를 명시하지 않으면 github.sha(워크플로 시작 시점 커밋)를 받는다.
       # daily-data 가 데이터 커밋을 push 한 뒤 호출하므로 최신 main 을 명시해야
       # 방금 커밋된 데이터가 배포에 포함된다.
@@ -52,6 +59,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: web/dist
+          name: ${{ steps.name.outputs.artifact }}
 
   deploy:
     needs: build
@@ -62,3 +70,5 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ needs.build.outputs.artifact }}
