@@ -97,7 +97,7 @@ web/                    # React + Vite + TS, Leaflet + supercluster + Recharts
   src/components/ScreenerPanel.tsx, CoachPanel.tsx  # 스크리너·코칭 탭 (문장은 전부 파이프라인 생성)
 
 .github/workflows/
-  daily-data.yml        # cron 20:17 UTC = 05:17 KST → 6권역 병렬 수집 → assemble(병합·공매·요약) → 커밋 → deploy
+  daily-data.yml        # cron 05:17 KST(예비 08:17·11:17, 먼저 도는 1회만 수집) → 6권역 병렬 수집 → assemble(병합·공매·요약) → 커밋 → deploy
                         #   GitHub 예약은 수 시간 늦게 시작하는 일이 잦다 (2026-11 기준 4~8시간)
   deploy.yml            # GitHub Pages 배포 (workflow_call 로도 호출됨)
   ci.yml                # PR: 파이프라인 테스트 + 모의 빌드 + typecheck + web 빌드
