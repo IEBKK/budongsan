@@ -14,7 +14,7 @@ import re
 from collections import defaultdict
 from datetime import date
 
-from . import config
+from . import auction_store, config
 
 # 급매 판정 파라미터. 아파트는 같은 면적대끼리 비교(정밀), 상가·토지는 물건이
 # 이질적이라 단가(면적당 가격) 기준 + 더 보수적인 임계값을 쓴다.
@@ -887,15 +887,14 @@ def _daily_picks(urgent: list[dict], auction_top: list[dict], today: date) -> tu
 def build_screener(today: date) -> tuple[dict | None, int]:
     """screener.json 생성. (요약 dict, 파일 크기) — 입력 부족 시 (None, 0)."""
     out_dir = config.OUT_DIR
-    auction_path = out_dir / "auction" / "onbid.json"
-    if not auction_path.exists() or not any((out_dir / "apt").glob("*.json")):
+    if not auction_store.exists() or not any((out_dir / "apt").glob("*.json")):
         return None, 0
 
     liq = _liquidity_index(out_dir)
     urgent = _urgent_sales(out_dir)
 
-    auc = json.loads(auction_path.read_text(encoding="utf-8"))
-    scored = [s for s in (_score_auction(i, liq, today) for i in auc["items"]) if s]
+    auction_items = auction_store.read_items() or []
+    scored = [s for s in (_score_auction(i, liq, today) for i in auction_items) if s]
     scored.sort(key=lambda x: -x["score"])
 
     # 같은 건물의 여러 호실은 대표 1건 + 묶음 수로 표시

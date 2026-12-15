@@ -15,7 +15,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from . import config, mock, transform
+from . import auction_store, config, mock, transform
 from .geocode import Geocoder
 from .sources import molit_apt, molit_commercial, molit_land, onbid
 from .sources.common import EMPTY_DIAG, redact_keys
@@ -237,8 +237,8 @@ def collect_auction(regions, args, session, geocoder) -> tuple[dict | None, int,
     save_seen(seen, {transform.auction_group_key(t) for t in things})
 
     summary = transform.build_auction_summary(items)
-    size = write_json(
-        config.OUT_DIR / "auction" / "onbid.json",
+    # 시도별 파일(auction/{시도}.json) + 목록(auction/index.json) — auction_store 참고
+    size = auction_store.write(
         {
             "kind": "auction",
             "source": "온비드(한국자산관리공사) 공매",
@@ -246,8 +246,9 @@ def collect_auction(regions, args, session, geocoder) -> tuple[dict | None, int,
             "generatedAt": datetime.now(KST).isoformat(timespec="seconds"),
             "summary": summary,
             "outOfScopeCount": skipped,
-            "items": items,
         },
+        items,
+        write_json,
     )
     print(
         f"  공매 물건 {len(items)}건 (신규 {summary['newCount']}건 / 수집범위 밖 {skipped}건 제외) / {size/1024:.1f} KB"
@@ -361,7 +362,9 @@ def main(argv: list[str] | None = None) -> int:
     available = {
         k: any((config.OUT_DIR / TRADE_TYPES[k][0]).glob("*.json")) for k in TRADE_TYPES
     }
-    available["auction"] = (config.OUT_DIR / "auction" / "onbid.json").exists()
+    # 공매 수집이 실패한 날에도 분할 전 onbid.json 이 남아 있으면 새 형식으로 옮겨 둔다.
+    auction_store.migrate_legacy(write_json)
+    available["auction"] = auction_store.exists()
 
     now = datetime.now(KST)
     # 요약·검색인덱스·건수는 이번 실행 결과가 아니라 디스크 파일 전체에서 만든다.

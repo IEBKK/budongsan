@@ -254,13 +254,29 @@ export interface AuctionItem {
   extra: { roadAddress?: string; feeRate?: number; mgmtNo?: string }
 }
 
-export interface AuctionFile {
+/** auction/index.json — 공매 머리 정보 + 시도별 파일 목록 */
+export interface AuctionIndex {
   kind: 'auction'
   source: string
   scope: string
   generatedAt: string
   summary: AuctionSummary
   outOfScopeCount: number
+  count: number
+  shards: AuctionShardInfo[]
+}
+
+export interface AuctionShardInfo {
+  /** 시도 코드 2자리 — auction/{k}.json */
+  k: string
+  /** 물건 수 */
+  n: number
+  /** 물건 좌표 경계상자 [남, 서, 북, 동] */
+  b: [number, number, number, number]
+}
+
+/** auction/{시도}.json */
+export interface AuctionShard {
   items: AuctionItem[]
 }
 

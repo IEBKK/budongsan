@@ -8,7 +8,7 @@
 '부동산 물건목록 조회서비스'(data.go.kr ID 15157207)를 쓴다.
 - 필수 검색 조건이 재산유형코드(prptDivCd)·수의계약가능여부(pvctTrgtYn)라서
   재산유형 × Y/N 조합을 순회해 전국 물건을 다 받는다. 건수가 적어
-  전국 1파일(auction/onbid.json)로 낸다.
+  전국 1회 호출, 산출물은 시도별 파일(auction/{시도}.json, auction_store 참고)로 낸다.
 - 지번 주소를 통째로 주지 않는 대신 지번PNU(19자리)를 주므로 거기서 지번을 복원한다.
 """
 from __future__ import annotations

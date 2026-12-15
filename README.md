@@ -74,6 +74,7 @@ pipeline/               # 수집 → 집계 → JSON (Python 표준 라이브러
   sources/molit_commercial.py#   상업업무용
   sources/molit_land.py      #   토지
   sources/onbid.py           #   온비드 공매 (전국 1회 호출)
+  auction_store.py           #   공매 산출물 시도별 분할 쓰기·읽기
   transform.py          #   유형 공통 집계 + 공매 집계(최저가율·유찰·NEW)
   geocode.py            #   주소→좌표 (VWorld/Kakao) + 저장소 캐시 + 근사 폴백
   mock.py               #   API 키 없이 쓰는 합성 데이터 (4개 유형)
@@ -89,7 +90,8 @@ pipeline/               # 수집 → 집계 → JSON (Python 표준 라이브러
 
 web/                    # React + Vite + TS, Leaflet + supercluster + Recharts
   public/data/          #   파이프라인 산출물. 빌드 시 dist/data 로 그대로 복사된다
-                        #   apt|commercial|land/{시군구코드}.json, auction/onbid.json,
+                        #   apt|commercial|land/{시군구코드}.json,
+                        #   auction/index.json + auction/{시도코드}.json (공매, 시도별 분할),
                         #   summary/{유형}.json, meta.json, screener.json,
                         #   search/index.json + search/{시도코드}.json (단지 검색, 시도별 분할)
   src/hooks/useVisibleData.ts  # 화면 영역 → 필요한 시군구 JSON 만 lazy load

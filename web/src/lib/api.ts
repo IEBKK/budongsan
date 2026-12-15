@@ -1,5 +1,6 @@
 import type {
-  AuctionFile,
+  AuctionIndex,
+  AuctionShard,
   Meta,
   RegionSummary,
   ScreenerFile,
@@ -56,7 +57,9 @@ export async function fetchSearchIndex(
     throw new Error('검색 인덱스 로딩 실패')
   }
 }
-export const fetchAuction = () => load<AuctionFile>('auction/onbid.json')
+/** 공매는 시도별 파일로 나뉘어 있다. 목록(경계상자 포함)을 먼저 받고 필요한 시도만 받는다. */
+export const fetchAuctionIndex = () => load<AuctionIndex>('auction/index.json')
+export const fetchAuctionShard = (sido: string) => load<AuctionShard>(`auction/${sido}.json`)
 export const fetchScreener = () => load<ScreenerFile>('screener.json')
 
 /** 유형별 전국 시군구 요약 (줌아웃 시 집계 마커용) */
