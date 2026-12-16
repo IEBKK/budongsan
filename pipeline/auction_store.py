@@ -3,8 +3,12 @@
 전국 단일 파일(auction/onbid.json, 7MB+)을 시도별로 나눈다.
 
   auction/index.json   머리 정보(summary·generatedAt 등) + 시도 파일 목록
-                       shards: [{"k": 시도2자리, "n": 물건 수, "b": [남, 서, 북, 동]}]
-  auction/{k}.json     {"items": [...]} — 해당 시도 물건
+                       shards: [{"k": 파일 키, "n": 물건 수, "b": [남, 서, 북, 동]}]
+  auction/{k}.json     {"items": [...]} — 해당 시도(또는 그 일부) 물건
+
+파일 키는 보통 시도 2자리("11")다. 한 시도가 SHARD_MAX_BYTES 를 넘으면 물건 분포의
+긴 축(위도/경도)을 따라 중간값에서 반으로 나누기를 반복해 "41-1", "41-2" … 로 쓴다
+(경기는 대략 북부/남부로 갈린다). 지역이 붙어 있게 나눠야 화면 영역 기준 로딩이 의미가 있다.
 
 프런트는 index.json 을 먼저 받고, 지도 영역과 경계상자(b)가 겹치는 시도 파일만 받는다.
 """
@@ -15,6 +19,9 @@ from pathlib import Path
 from typing import Callable
 
 from . import config
+
+# 파일당 목표 크기(build.SIZE_WARN_BYTES 1MB)보다 여유를 둔다.
+SHARD_MAX_BYTES = 900_000
 
 # write_json(path, payload) -> 쓴 바이트 수 (build.write_json, 순환 import 를 피하려고 주입받는다)
 Writer = Callable[[Path, dict], int]
@@ -48,7 +55,26 @@ def _bbox(items: list[dict]) -> list[float]:
     ]
 
 
-def write(header: dict, items: list[dict], write_json: Writer) -> int:
+def _payload_bytes(items: list[dict]) -> int:
+    # build.write_json 과 같은 직렬화
+    return len(json.dumps({"items": items}, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def _split(items: list[dict], max_bytes: int) -> list[list[dict]]:
+    """max_bytes 이하가 될 때까지 긴 축의 중간값에서 반으로 나눈다."""
+    if len(items) < 2 or _payload_bytes(items) <= max_bytes:
+        return [items]
+    s, w, n, e = _bbox(items)
+    # 경도 1도는 한반도 위도에서 위도 1도의 약 0.8배 길이
+    axis = "lat" if (n - s) >= (e - w) * 0.8 else "lng"
+    ordered = sorted(items, key=lambda i: (i[axis], i["id"]))
+    mid = len(ordered) // 2
+    return _split(ordered[:mid], max_bytes) + _split(ordered[mid:], max_bytes)
+
+
+def write(
+    header: dict, items: list[dict], write_json: Writer, max_bytes: int = SHARD_MAX_BYTES
+) -> int:
     """header(summary 등) + items 를 시도별 파일로 쓴다. 쓴 바이트 수 합계를 돌려준다.
 
     시도 개편으로 사라진 파일이 남지 않게 디렉터리의 JSON 을 비우고 다시 쓴다.
@@ -65,9 +91,11 @@ def write(header: dict, items: list[dict], write_json: Writer) -> int:
     total = 0
     shards = []
     for sido in sorted(by_sido):
-        group = by_sido[sido]
-        total += write_json(out_dir / f"{sido}.json", {"items": group})
-        shards.append({"k": sido, "n": len(group), "b": _bbox(group)})
+        parts = _split(by_sido[sido], max_bytes)
+        for idx, group in enumerate(parts, 1):
+            key = sido if len(parts) == 1 else f"{sido}-{idx}"
+            total += write_json(out_dir / f"{key}.json", {"items": group})
+            shards.append({"k": key, "n": len(group), "b": _bbox(group)})
     total += write_json(
         index_path(),
         {**header, "count": len(items), "shards": shards},
