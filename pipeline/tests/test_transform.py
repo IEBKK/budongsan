@@ -231,9 +231,39 @@ def test_search_index() -> None:
             config.OUT_DIR = saved
 
 
+def test_auction_shards() -> None:
+    import json
+    import tempfile
+    from .. import auction_store, build, config
+
+    def thing(i: int, code: str, lat: float, lng: float) -> dict:
+        return {"id": f"a{i:03d}", "regionCode": code, "lat": lat, "lng": lng, "name": "x" * 40}
+
+    # 경기(41) 20건은 남북으로 길게, 서울(11) 2건
+    items = [thing(i, "41000", 37.0 + i * 0.05, 127.0) for i in range(20)]
+    items += [thing(100 + i, "11000", 37.5, 127.0) for i in range(2)]
+    saved = config.OUT_DIR
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            config.OUT_DIR = Path(tmp)
+            (Path(tmp) / "auction").mkdir()
+            (Path(tmp) / "auction" / "onbid.json").write_text("{}")  # 분할 전 단일 파일
+            # 경기 20건 ≈ 1.4KB → 기준 900B 면 4덩어리(5건씩), 서울은 그대로
+            auction_store.write({"kind": "auction"}, items, build.write_json, max_bytes=900)
+            idx = json.loads((Path(tmp) / "auction" / "index.json").read_text())
+            check("[공매 분할] 파일 키", [s["k"] for s in idx["shards"]], ["11", "41-1", "41-2", "41-3", "41-4"])
+            check("[공매 분할] 건수 보존", (idx["count"], sum(s["n"] for s in idx["shards"])), (22, 22))
+            check("[공매 분할] 남쪽부터 연속 구간", idx["shards"][1]["b"], [37.0, 127.0, 37.2, 127.0])
+            check("[공매 분할] 단일 파일 제거", (Path(tmp) / "auction" / "onbid.json").exists(), False)
+            check("[공매 분할] 다시 읽기", sorted(i["id"] for i in auction_store.read_items()),
+                  sorted(i["id"] for i in items))
+        finally:
+            config.OUT_DIR = saved
+
+
 def main() -> int:
     for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
-               test_zero_deal_guard, test_search_index):
+               test_zero_deal_guard, test_search_index, test_auction_shards):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")
