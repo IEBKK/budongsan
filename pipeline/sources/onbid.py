@@ -55,7 +55,6 @@ F = {
     "institution": ("orgNm", "rqstOrgNm"),
     "fail_count": ("usbdNft",),
     "prpt_nm": ("prptDivNm",),
-    "thumb": ("thnlImgUrlAdr",),
 }
 
 
@@ -167,7 +166,7 @@ def parse(xml_text: str) -> list[AuctionThing]:
                     "mgmtNo": text_of(item, F["mgmt_no"]),
                     "cdtnNo": text_of(item, F["cdtn_no"]),
                     "prptDivNm": text_of(item, F["prpt_nm"]),
-                    "thumbnail": text_of(item, F["thumb"]),
+                    # 썸네일 URL(thnlImgUrlAdr)은 웹에서 쓰지 않고 물건당 ~250B 라 담지 않는다.
                 },
             )
         )
