@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ensureRegion, fetchAuction, fetchNationSummary } from '../lib/api'
+import { ensureRegion, fetchAuctionIndex, fetchAuctionShard, fetchNationSummary } from '../lib/api'
 import { applyAuctionFilters, applyTradeFilters, cutoffYm } from '../lib/filter'
 import type {
-  AuctionFile,
+  AuctionIndex,
+  AuctionItem,
+  AuctionShardInfo,
   Filters,
   PropertyType,
   RegionSummary,
@@ -41,6 +43,21 @@ function inBounds(p: { lat: number; lng: number }, view: ViewState): boolean {
   return p.lat <= view.north && p.lat >= view.south && p.lng <= view.east && p.lng >= view.west
 }
 
+/** 지도 영역과 경계상자가 겹치는 공매 시도 파일 (경계 근처 물건을 위해 영역을 조금 넓혀 본다) */
+export function auctionShardsInView(
+  shards: AuctionShardInfo[],
+  view: ViewState | null,
+): AuctionShardInfo[] {
+  if (!view) return []
+  return shards.filter(
+    ({ b: [s, w, n, e] }) =>
+      s <= view.north + PAD_LAT &&
+      n >= view.south - PAD_LAT &&
+      w <= view.east + PAD_LNG &&
+      e >= view.west - PAD_LNG,
+  )
+}
+
 // 매 렌더마다 새 배열을 만들면 이 값에 걸린 useMemo 체인이 전부 무효화되어
 // 렌더 루프가 돈다. 빈 상태는 반드시 같은 참조를 돌려준다.
 const NO_REGIONS: RegionSummary[] = []
@@ -74,7 +91,8 @@ export function useNationSummary(type: PropertyType) {
  * bounding box + 필터를 통과한 항목만 돌려준다. 리스트와 지도는 이 배열 하나를 공유해
  * 항상 동기화된다 (MAP-04).
  *
- * 공매는 전국 물건 수가 적어 파일 1개를 한 번만 받고, 줌 단계와 무관하게 항상 표시한다.
+ * 공매는 줌 단계와 무관하게 항상 표시한다. 목록(auction/index.json)을 한 번 받고,
+ * 지도 영역에 걸친 시도 파일만 받는다. 파일은 도착하는 대로 그린다.
  */
 export function useVisibleData(
   type: PropertyType,
@@ -83,7 +101,8 @@ export function useVisibleData(
   filters: Filters,
 ) {
   const [files, setFiles] = useState<Record<string, TradeFile>>({})
-  const [auction, setAuction] = useState<AuctionFile | null>(null)
+  const [auction, setAuction] = useState<AuctionIndex | null>(null)
+  const [auctionShards, setAuctionShards] = useState<Record<string, AuctionItem[]>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -97,11 +116,17 @@ export function useVisibleData(
   )
   const needKey = `${type}|${needCodes.join(',')}`
 
+  const needShards = useMemo(
+    () => (type === 'auction' && auction ? auctionShardsInView(auction.shards, view) : []),
+    [type, auction, view],
+  )
+  const needShardKey = needShards.map((s) => s.k).join(',')
+
   useEffect(() => {
     if (type !== 'auction' || auction) return
     let cancelled = false
     setLoading(true)
-    fetchAuction()
+    fetchAuctionIndex()
       .then((d) => !cancelled && setAuction(d))
       .catch((e: Error) => !cancelled && setError(e.message))
       .finally(() => !cancelled && setLoading(false))
@@ -109,6 +134,32 @@ export function useVisibleData(
       cancelled = true
     }
   }, [type, auction])
+
+  useEffect(() => {
+    if (type !== 'auction') return
+    const missing = needShards.filter((s) => !auctionShards[s.k])
+    if (!missing.length) return
+    let cancelled = false
+    setLoading(true)
+    Promise.allSettled(
+      missing.map((s) =>
+        fetchAuctionShard(s.k).then((d) => {
+          if (!cancelled) setAuctionShards((prev) => ({ ...prev, [s.k]: d.items }))
+        }),
+      ),
+    )
+      .then((results) => {
+        if (cancelled) return
+        const failed = results.filter((r) => r.status === 'rejected').length
+        setError(failed ? `공매 ${failed}개 시도 데이터를 불러오지 못했습니다.` : null)
+      })
+      .finally(() => !cancelled && setLoading(false))
+    return () => {
+      cancelled = true
+    }
+    // auctionShards 를 의존성에 넣으면 파일이 올 때마다 재실행되므로 needShardKey 로만 트리거한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type, needShardKey])
 
   useEffect(() => {
     if (type === 'auction') return
@@ -140,8 +191,8 @@ export function useVisibleData(
     if (!view) return []
 
     if (type === 'auction') {
-      if (!auction) return []
-      const out = auction.items
+      const out = needShards
+        .flatMap((s) => auctionShards[s.k] ?? [])
         .filter((i) => inBounds(i, view))
         .map((i) => applyAuctionFilters(i, filters))
         .filter((i): i is NonNullable<typeof i> => i !== null)
@@ -167,7 +218,7 @@ export function useVisibleData(
       return b.filteredCount - a.filteredCount || b.filteredMedian - a.filteredMedian
     })
     return out
-  }, [type, auction, files, visibleRegions, view, filters])
+  }, [type, needShards, auctionShards, files, visibleRegions, view, filters])
 
   const pendingRegions = needCodes.filter((c) => !files[`${type}/${c}`]).length
 
