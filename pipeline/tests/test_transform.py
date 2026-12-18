@@ -261,9 +261,41 @@ def test_auction_shards() -> None:
             config.OUT_DIR = saved
 
 
+def test_stale_regions() -> None:
+    import json
+    import os
+    import tempfile
+    from .. import config
+    from ..scripts import stale_regions
+
+    saved_out, saved_env = config.OUT_DIR, os.environ.get("TARGET_REGIONS")
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            config.OUT_DIR = Path(tmp)
+            os.environ["TARGET_REGIONS"] = "11680"  # 강남구 하나만
+            for kind in ("apt", "commercial", "land"):
+                (Path(tmp) / kind).mkdir()
+            write = lambda kind, at: (Path(tmp) / kind / "11680.json").write_text(json.dumps({"generatedAt": at}))
+            write("apt", "2026-12-19T06:00:00+09:00")
+            write("commercial", "2026-12-18T08:40:00+09:00")
+            # land 는 파일 없음
+            stale = stale_regions.stale_files("2026-12-19")
+            check("[보충] 미갱신 판정", [x.split(" ")[0] for x in stale], ["commercial/11680", "land/11680"])
+            write("commercial", "2026-12-19T06:00:00+09:00")
+            write("land", "2026-12-19T06:00:00+09:00")
+            check("[보충] 모두 오늘 자료", stale_regions.stale_files("2026-12-19"), [])
+        finally:
+            config.OUT_DIR = saved_out
+            if saved_env is None:
+                os.environ.pop("TARGET_REGIONS", None)
+            else:
+                os.environ["TARGET_REGIONS"] = saved_env
+
+
 def main() -> int:
     for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
-               test_zero_deal_guard, test_search_index, test_auction_shards):
+               test_zero_deal_guard, test_search_index, test_auction_shards,
+               test_stale_regions):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")
