@@ -1,5 +1,6 @@
 # DATA-01: 매일 KST 05:17(예비 08:17·11:17) 에 데이터 파이프라인을 돌리고 결과를 커밋한다.
 # 예비 실행은 그날 커밋에 빠진 권역이 있을 때만 그 권역을 보충 수집한다(gate 참고).
+# 외부 스케줄러가 workflow_dispatch(source=external)로 깨우는 실행도 예약과 같은 gate 를 거친다.
 # 커밋이 생기면 deploy.yml 이 이어서 정적 사이트를 재배포한다.
 # DATA-04: 스케줄 워크플로 실패 시 GitHub 이 저장소 소유자에게 이메일을 보낸다.
 #
@@ -25,6 +26,13 @@ on:
         description: '근사 좌표를 정밀 좌표로 재조회 (지오코딩 키 등록 후 1회)'
         type: boolean
         default: false
+      # 외부 스케줄러(cron-job.org 등)는 API 로 source=external 을 넘긴다 → 예약 실행과 같은 gate 판정을 받는다.
+      # GitHub 예약이 몇 시간씩 늦거나 빠지는 일이 잦아(2026-12) 외부에서 정시에 깨운다. GitHub 예약은 예비로 남긴다.
+      source:
+        description: '실행 출처 — external 이면 오늘 이미 수집했는지 확인하고 건너뛴다(외부 스케줄러용)'
+        type: choice
+        options: [manual, external]
+        default: manual
 
 concurrency:
   group: daily-data
@@ -36,7 +44,8 @@ permissions:
 jobs:
   # 예약 실행이 수 시간~하루 가까이 늦거나 아예 빠지는 일이 있어(2026-12) 수동 실행으로 메우는데,
   # 그 뒤에 늦은 예약이 들어오면 같은 날 두 번 수집해 API 일일 쿼터(1,000회/API, 1회 ≈810회)를 넘길 수 있다.
-  # → 예약 실행은 오늘(KST) 자동 갱신 커밋이 이미 main 에 있으면 수집 없이 끝낸다. 수동 실행은 항상 돈다.
+  # → 예약 실행(과 외부 스케줄러 source=external)은 오늘(KST) 자동 갱신 커밋이 이미 main 에 있으면 수집 없이 끝낸다.
+  #   사람이 누른 수동 실행은 항상 돈다.
   # 단, 그 커밋에 미갱신 지역(staleCount>0, 권역 실패)이 남아 있으면 보충 모드(mode=stale)로 진행한다:
   # 각 collect 잡이 자기 권역 파일이 오늘 자료인지 보고, 빠진 권역만 다시 받는다(쿼터는 그 권역 몫만 든다).
   # 2026-12-18: yeongnam-nam 이 실패한 채 커밋되자 같은 날 예비 실행 2건이 전부 건너뛰어 복구 기회를 놓쳤다.
@@ -56,7 +65,9 @@ jobs:
         id: check
         run: |
           today=$(TZ=Asia/Seoul date +%Y-%m-%d)
-          if [ "${{ github.event_name }}" != 'schedule' ]; then
+          # 사람이 누른 수동 실행만 확인 없이 진행한다. 외부 스케줄러(source=external)는 예약과 같이 판정한다
+          # — 스케줄러 재시도나 늦은 GitHub 예약과 겹쳐도 같은 날 두 번 전체 수집하지 않게.
+          if [ "${{ github.event_name }}" != 'schedule' ] && [ "${{ inputs.source }}" != 'external' ]; then
             echo "수동 실행(${{ github.event_name }}) — 확인 없이 진행"
             echo 'skip=false' >> "$GITHUB_OUTPUT"
             exit 0
