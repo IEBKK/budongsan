@@ -217,7 +217,12 @@ jobs:
           base = json.loads(geocode_path.read_text(encoding='utf-8')) if geocode_path.exists() else {}
           cache = dict(base)
           copied = 0
-          for block in sorted(Path('blocks').glob('data-*')):
+          # download-artifact 는 패턴에 맞는 아티팩트가 하나뿐이면 blocks/data-<권역>/ 없이 blocks/ 에 바로 푼다.
+          # 보충 모드(한 권역만 재수집)는 늘 이 경우라, 2026-12-21 보충 실행 2건이 '0개 병합'으로 헛돌았다.
+          blocks = sorted(Path('blocks').glob('data-*'))
+          if (Path('blocks') / 'web').is_dir():
+              blocks.append(Path('blocks'))
+          for block in blocks:
               for kind in ('apt', 'commercial', 'land'):
                   src = block / 'web/public/data' / kind
                   if not src.is_dir():
