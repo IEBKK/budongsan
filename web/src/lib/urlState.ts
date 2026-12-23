@@ -20,7 +20,7 @@ export interface UrlState {
   sel?: string
 }
 
-const TAB_IDS: readonly TabId[] = ['apt', 'commercial', 'land', 'auction', 'screener', 'coach']
+const TAB_IDS: readonly TabId[] = ['apt', 'commercial', 'land', 'auction', 'screener', 'coach', 'performance']
 
 // 한반도 남부 + 제주를 넉넉히 감싸는 범위. 밖이면 잘못된 링크로 보고 위치를 버린다.
 const LAT_RANGE = [32, 39.5] as const
@@ -48,7 +48,7 @@ export function parseHash(hash: string): UrlState {
 export function buildHash(s: UrlState): string {
   if (!s.tab) return ''
   let h = `#/${s.tab}`
-  const map = s.tab !== 'screener' && s.tab !== 'coach'
+  const map = s.tab !== 'screener' && s.tab !== 'coach' && s.tab !== 'performance'
   if (map && s.lat !== undefined && s.lng !== undefined && s.zoom !== undefined) {
     h += `/${s.lat.toFixed(5)},${s.lng.toFixed(5)},${s.zoom}`
     if (s.sel) h += `/${s.sel}`

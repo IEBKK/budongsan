@@ -9,7 +9,8 @@
 
 현재 상태: **전국 256개 시군구 운영 중** (https://iebkk.github.io/budongsan/).
 아파트 · 상가 · 토지 실거래가와 온비드 공매에 더해, 급매·이상 저가·공매 랭킹을 고르는
-**수익 스크리너**와 하루 1건을 단계별로 풀어 주는 **오늘의 코칭** 탭이 있다.
+**수익 스크리너**와 하루 1건을 단계별로 풀어 주는 **오늘의 코칭** 탭이 있다. 지난 추천이 실제로 어떻게 됐는지(급매: 이후 새 실거래로 할인 검증, 공매: 유찰·종결 추적)는
+**추천 실적** 탭에 매일 누적된다. 히스토리에서 다시 만들려면 `python3 -m pipeline.scripts.backfill_tracker`.
 추세 대시보드(M4)는 아직이다.
 
 | 탭 | 소스 | 단위 | 비고 |
@@ -79,6 +80,7 @@ pipeline/               # 수집 → 집계 → JSON (Python 표준 라이브러
   geocode.py            #   주소→좌표 (VWorld/Kakao) + 저장소 캐시 + 근사 폴백
   mock.py               #   API 키 없이 쓰는 합성 데이터 (4개 유형)
   screener.py           #   수익 스크리너·오늘의 추천·코칭 → screener.json
+  tracker.py            #   추천 실적 추적(급매 사후 실거래·공매 종결) → performance.json, cache/pick_tracker.json
   seo.py                #   시군구 정적 페이지(web/public/r/*.html) + sitemap.xml
   seed/regions.json     #   시군구 코드 + 중심좌표 (전국 256개 시군구)
   scripts/make_regions.py #  법정동코드 전체자료(code.go.kr)로 seed 재생성
@@ -97,6 +99,7 @@ web/                    # React + Vite + TS, Leaflet + supercluster + Recharts
   src/hooks/useVisibleData.ts  # 화면 영역 → 필요한 시군구 JSON 만 lazy load
   src/components/MapView.tsx   # Leaflet 직접 제어 (클러스터링·마커)
   src/components/ScreenerPanel.tsx, CoachPanel.tsx  # 스크리너·코칭 탭 (문장은 전부 파이프라인 생성)
+  src/components/PerformancePanel.tsx                # 추천 실적 탭
 
 .github/workflows/
   daily-data.yml        # cron 05:17 KST(예비 08:17·11:17, 먼저 도는 1회만 수집) → 6권역 병렬 수집 → assemble(병합·공매·요약) → 커밋 → deploy

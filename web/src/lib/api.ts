@@ -2,6 +2,7 @@ import type {
   AuctionIndex,
   AuctionShard,
   Meta,
+  PerformanceFile,
   RegionSummary,
   ScreenerFile,
   SearchItem,
@@ -82,3 +83,5 @@ export async function ensureRegion(kind: TradeType, code: string): Promise<Trade
 export function peekRegion(kind: TradeType, code: string): TradeFile | undefined {
   return loaded.get(key(kind, code))
 }
+
+export const fetchPerformance = () => load<PerformanceFile>('performance.json')

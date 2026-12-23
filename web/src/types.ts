@@ -1,7 +1,7 @@
 export type PropertyType = 'apt' | 'commercial' | 'land' | 'auction'
 export type TradeType = Exclude<PropertyType, 'auction'>
 /** 탭 = 물건 유형 + 수익 스크리너 */
-export type TabId = PropertyType | 'screener' | 'coach'
+export type TabId = PropertyType | 'screener' | 'coach' | 'performance'
 
 export interface ScreenerUrgentRow {
   kind: TradeType
@@ -335,4 +335,97 @@ export interface SearchItem {
   c: string
   y: number
   x: number
+}
+
+// ── 추천 실적 (performance.json) ─────────────────────────
+export type PickOutcome =
+  | 'pending' | 'confirmed' | 'weak' | 'refuted' | 'cancelled'
+  | 'open' | 'closed' | 'withdrawn'
+
+export interface UrgentOutcomeStats {
+  n: number
+  judged: number
+  confirmed: number
+  weak: number
+  refuted: number
+  cancelled: number
+  pending: number
+  confirmRate: number | null
+  holdRate: number | null
+  medianRetention: number | null
+}
+
+export interface PerformancePick {
+  id: string
+  date: string
+  kind: 'apt' | 'commercial' | 'land' | 'auction'
+  kindLabel: string
+  title: string
+  sub: string
+  lat: number
+  lng: number
+  coach: boolean
+  headline: string
+  status: PickOutcome
+  statusLabel: string
+  // 급매
+  followN?: number
+  followMedian?: number
+  premium?: number
+  vsRef?: number
+  retention?: number
+  pickValue?: number
+  refValue?: number
+  unit?: string
+  amount?: number
+  median?: number
+  dealtAt?: string
+  // 공매
+  mgmtNo?: string
+  pickBid?: number
+  pickRate?: number | null
+  lastBid?: number
+  lastRate?: number | null
+  extraFails?: number
+  closeAt?: string
+  goneAt?: string | null
+  lastStatus?: string
+  days?: number
+  trail?: [string, number, number][]
+}
+
+export interface PerformanceMonth {
+  ym: string
+  picks: number
+  confirmed: number
+  weak: number
+  refuted: number
+  cancelled: number
+  pending: number
+  open: number
+  closed: number
+  withdrawn: number
+}
+
+export interface PerformanceFile {
+  generatedAt: string
+  since: string | null
+  total: number
+  byKind: Record<'apt' | 'commercial' | 'land' | 'auction', number>
+  coachN: number
+  urgent: UrgentOutcomeStats & { byKind: Record<'apt' | 'commercial' | 'land', UrgentOutcomeStats> }
+  coach: UrgentOutcomeStats
+  auction: {
+    n: number
+    open: number
+    closed: number
+    withdrawn: number
+    avgExtraFails: number | null
+    medianDaysToClose: number | null
+    avgPickRate: number | null
+    avgLastRate: number | null
+  }
+  monthly: PerformanceMonth[]
+  picks: PerformancePick[]
+  method: { confirmRetention: number; minFollow: number; urgentTrackDays: number; auctionTrackDays: number }
 }

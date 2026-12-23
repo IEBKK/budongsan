@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import math
 import re
 from collections import defaultdict
@@ -927,4 +928,14 @@ def build_screener(today: date) -> tuple[dict | None, int]:
     (out_dir / "screener.json").write_text(text, encoding="utf-8")
     size = len(text.encode("utf-8"))
     print(f"  스크리너: 급매 {len(urgent)}건 / 공매 적격 {len(scored)}건 / {size/1024:.1f} KB")
+
+    # 추천 실적 추적 — 오늘 추천 등록 + 지난 추천의 결과 관찰 (performance.json)
+    from . import tracker
+
+    try:
+        perf = tracker.update(today, payload, raws, auction_items)
+        if perf:
+            size += (out_dir / "performance.json").stat().st_size
+    except Exception as exc:  # 실적 추적이 깨져도 데이터 배포는 막지 않는다
+        print(f"  [warn] 추천 실적 추적 실패: {exc!r}", file=sys.stderr)
     return payload, size
