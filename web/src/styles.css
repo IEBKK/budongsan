@@ -54,7 +54,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 7px 9px;
   text-align: left; background: none; border: 0; border-radius: 6px;
 }
-.search-results button:hover { background: var(--accent-soft); }
+.search-results button:hover, .search-results button.active { background: var(--accent-soft); }
 .search-results b { font-size: 13px; font-weight: 600; }
 .search-results span { font-size: 11px; color: var(--text-dim); }
 .search-empty { padding: 10px; font-size: 12px; color: var(--text-dim); }
@@ -229,6 +229,20 @@ button { font: inherit; color: inherit; cursor: pointer; }
   background: rgba(22,25,29,.82); color: #fff;
 }
 .map-error { background: #b91c1c; }
+.map-notice {
+  position: absolute; z-index: 900; bottom: 18px; left: 50%; transform: translateX(-50%);
+  max-width: calc(100% - 32px); padding: 7px 14px; border-radius: 10px; font-size: 12px;
+  background: rgba(22,25,29,.86); color: #fff; text-align: center;
+}
+/* 내 위치 버튼 — Leaflet 확대/축소 버튼 바로 아래, 같은 모양 */
+.locate-btn {
+  position: absolute; z-index: 800; top: 84px; left: 10px; width: 34px; height: 34px;
+  display: grid; place-items: center; padding: 0; color: #333; background: #fff;
+  border: 2px solid rgba(0,0,0,.2); border-radius: 4px; background-clip: padding-box; cursor: pointer;
+}
+.locate-btn:hover { background-color: #f4f4f4; color: var(--accent); }
+.locate-btn.busy svg { animation: locate-pulse 1s ease-in-out infinite; }
+@keyframes locate-pulse { 50% { opacity: .3; } }
 
 .side {
   flex: 0 0 380px; display: flex; flex-direction: column;
@@ -239,6 +253,22 @@ button { font: inherit; color: inherit; cursor: pointer; }
   border-bottom: 1px solid var(--border);
 }
 .side-head { font-weight: 600; color: var(--text); }
+.list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; padding-bottom: 6px; }
+.list-sort {
+  height: 26px; padding: 0 6px; font-size: 12px; color: var(--text);
+  border: 1px solid var(--border); border-radius: 6px; background: #fff;
+}
+.list-more {
+  display: block; width: 100%; padding: 9px; margin: 2px 0 8px; font-size: 13px; font-weight: 600;
+  color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 8px;
+}
+.list-more:hover { filter: brightness(.97); }
+.list-reset, .filter-reset {
+  padding: 0 10px; height: 30px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--accent); background: var(--accent-soft); border: 1px solid transparent; border-radius: 7px;
+}
+.list-reset { margin-top: 12px; height: 34px; padding: 0 16px; }
+.list-reset:hover, .filter-reset:hover { border-color: var(--accent); }
 .list { flex: 1 1 auto; margin: 0; padding: 6px; list-style: none; overflow-y: auto; }
 .list-empty { padding: 28px 20px; font-size: 13px; color: var(--text-dim); text-align: center; }
 .hint { font-size: 12px; color: var(--text-dim); }
@@ -582,7 +612,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
   70% { box-shadow: 0 0 0 14px rgba(234,138,0,0), 0 2px 8px rgba(0,0,0,.25); }
   100% { box-shadow: 0 0 0 4px rgba(234,138,0,0), 0 2px 8px rgba(0,0,0,.25); }
 }
-@media (prefers-reduced-motion: reduce) { .marker.pick { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .marker.pick, .locate-btn.busy svg { animation: none; } }
 
 .owner-tag {
   margin-left: 8px; padding: 1px 7px; border-radius: 4px; font-size: 11px;

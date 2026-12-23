@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { fetchSearchIndex } from '../lib/api'
 import type { SearchItem } from '../types'
 
@@ -16,7 +16,10 @@ export default function SearchBox({ onPick, hero }: Props) {
   const requested = useRef(false)
   const items = useMemo(() => (chunks ? chunks.flat() : null), [chunks])
   const [open, setOpen] = useState(false)
+  // 키보드(↑↓)로 고른 결과 위치. -1 = 아직 고르지 않음 (Enter 는 첫 결과)
+  const [active, setActive] = useState(-1)
   const boxRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLUListElement>(null)
 
   // 검색 인덱스(시도별 파일)는 첫 입력 시점에 한 번만 받아온다 (3.3).
   // 도착한 시도부터 바로 검색되도록 파일마다 이어 붙인다.
@@ -45,7 +48,57 @@ export default function SearchBox({ onPick, hero }: Props) {
   }, [])
 
   const q = query.trim()
-  const results = q && items ? items.filter((it) => it.n.includes(q) || it.a.includes(q)).slice(0, 12) : []
+  // 띄어쓰기 무시: '반포 자이' 와 '반포자이' 를 같게 본다. 단어 여러 개는 모두 포함해야 한다.
+  const results = useMemo(() => {
+    if (!q || !items) return []
+    const words = q.split(/\s+/).filter(Boolean)
+    const joined = q.replace(/\s+/g, '')
+    const hit = (it: SearchItem) => {
+      const text = `${it.n} ${it.a}`
+      const compact = text.replace(/\s+/g, '')
+      return compact.includes(joined) || words.every((w) => text.includes(w))
+    }
+    // 단지명이 검색어로 시작하는 것을 먼저
+    const out = items.filter(hit)
+    out.sort((a, b) => Number(b.n.startsWith(words[0])) - Number(a.n.startsWith(words[0])))
+    return out.slice(0, 12)
+  }, [q, items])
+
+  useEffect(() => setActive(-1), [q])
+  useEffect(() => {
+    if (active < 0) return
+    listRef.current?.querySelectorAll('button')[active]?.scrollIntoView({ block: 'nearest' })
+  }, [active])
+
+  const pick = (it: SearchItem) => {
+    onPick(it)
+    setOpen(false)
+    setQuery('')
+  }
+
+  const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      if (open && q) {
+        e.preventDefault()
+        setOpen(false)
+      } else if (query) {
+        setQuery('')
+      }
+      return
+    }
+    if (!results.length) return
+    if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      setOpen(true)
+      setActive((i) => (i + 1) % results.length)
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      setActive((i) => (i <= 0 ? results.length - 1 : i - 1))
+    } else if (e.key === 'Enter' && open) {
+      e.preventDefault()
+      pick(results[Math.max(active, 0)])
+    }
+  }
 
   return (
     <div className={hero ? 'search hero' : 'search'} ref={boxRef}>
@@ -56,6 +109,12 @@ export default function SearchBox({ onPick, hero }: Props) {
         autoFocus={hero && window.matchMedia('(hover: hover)').matches}
         placeholder={hero ? '단지명이나 지역으로 검색 — 예: 반포자이, 수원시' : '단지명 · 지역 검색'}
         aria-label="단지명 또는 지역 검색"
+        role="combobox"
+        aria-expanded={open && Boolean(q)}
+        aria-controls="search-results"
+        aria-autocomplete="list"
+        aria-activedescendant={active >= 0 && results[active] ? `sr-${results[active].i}` : undefined}
+        onKeyDown={onKeyDown}
         onChange={(e) => {
           setQuery(e.target.value)
           setOpen(true)
@@ -63,18 +122,21 @@ export default function SearchBox({ onPick, hero }: Props) {
         onFocus={() => setOpen(true)}
       />
       {open && q && (
-        <ul className="search-results">
+        <ul className="search-results" id="search-results" role="listbox" ref={listRef}>
           {loading && !results.length && <li className="search-empty">인덱스 불러오는 중…</li>}
-          {!loading && items && !results.length && <li className="search-empty">검색 결과가 없습니다.</li>}
-          {results.map((it) => (
-            <li key={it.i}>
+          {!loading && items && !results.length && (
+            <li className="search-empty">
+              검색 결과가 없습니다. 아파트 단지명이나 시·구·동 이름으로 찾아보세요.
+            </li>
+          )}
+          {results.map((it, i) => (
+            <li key={it.i} id={`sr-${it.i}`} role="option" aria-selected={i === active}>
               <button
                 type="button"
-                onClick={() => {
-                  onPick(it)
-                  setOpen(false)
-                  setQuery('')
-                }}
+                tabIndex={-1}
+                className={i === active ? 'active' : undefined}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(it)}
               >
                 <b>{it.n}</b>
                 <span>{it.a}</span>

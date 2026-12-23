@@ -15,6 +15,9 @@ import type {
 
 export interface ViewState {
   zoom: number
+  /** 지도 중심 — 주소(해시)에 남겨 새로고침·공유·탭 복귀 때 같은 위치로 돌아온다 */
+  lat: number
+  lng: number
   north: number
   south: number
   east: number
