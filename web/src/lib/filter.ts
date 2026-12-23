@@ -2,6 +2,7 @@ import type {
   AuctionItem,
   Deal,
   Filters,
+  PropertyType,
   RegionSummary,
   TradeItem,
   VisibleAuction,
@@ -18,6 +19,16 @@ export const DEFAULT_FILTERS: Filters = {
   auctionStatus: 'recommend',
   maxBidRate: null,
   minFailCount: null,
+}
+
+/** 이 유형 화면에서 의미 있는 조건이 모두 기본값인지 — '필터 초기화' 버튼 노출 기준 */
+export function isDefaultFilters(f: Filters, type: PropertyType): boolean {
+  const d = DEFAULT_FILTERS
+  if (f.minAmount !== d.minAmount || f.maxAmount !== d.maxAmount) return false
+  if (type === 'auction') {
+    return f.auctionStatus === d.auctionStatus && f.maxBidRate === d.maxBidRate && f.minFailCount === d.minFailCount
+  }
+  return f.months === d.months && f.minArea === d.minArea && f.maxArea === d.maxArea
 }
 
 /** 유형을 바꿀 때 가격·면적 조건은 단위가 달라 의미가 없으므로 초기화한다. */

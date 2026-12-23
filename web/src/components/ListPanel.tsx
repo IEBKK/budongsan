@@ -1,3 +1,4 @@
+import { useMemo, useState } from 'react'
 import {
   formatAmount,
   formatDaysToClose,
@@ -17,9 +18,45 @@ interface Props {
   selectedId: string | null
   onSelect: (item: VisibleItem) => void
   onHover: (id: string | null) => void
+  /** 필터가 기본값과 다를 때만 — 결과가 없을 때 바로 풀 수 있게 */
+  onResetFilters?: () => void
 }
 
 const PAGE = 60
+
+type SortDef = { id: string; label: string; cmp?: (a: VisibleItem, b: VisibleItem) => number }
+
+const trade = (fn: (a: VisibleTrade, b: VisibleTrade) => number) => (a: VisibleItem, b: VisibleItem) =>
+  isAuction(a) || isAuction(b) ? 0 : fn(a, b)
+const auction = (fn: (a: VisibleAuction, b: VisibleAuction) => number) => (a: VisibleItem, b: VisibleItem) =>
+  isAuction(a) && isAuction(b) ? fn(a, b) : 0
+
+// 첫 항목은 데이터 훅이 이미 정렬해 둔 순서 그대로(cmp 없음).
+const TRADE_SORTS: SortDef[] = [
+  { id: 'count', label: '거래 많은 순' },
+  { id: 'recent', label: '최근 거래 순', cmp: trade((a, b) => b.lastYm.localeCompare(a.lastYm) || b.filteredCount - a.filteredCount) },
+  { id: 'priceDesc', label: '가격 높은 순', cmp: trade((a, b) => b.filteredMedian - a.filteredMedian) },
+  { id: 'priceAsc', label: '가격 낮은 순', cmp: trade((a, b) => a.filteredMedian - b.filteredMedian) },
+  { id: 'ppp', label: '평당가 높은 순', cmp: trade((a, b) => b.filteredPpp - a.filteredPpp) },
+]
+
+const AUCTION_SORTS: SortDef[] = [
+  { id: 'rate', label: '최저가율 낮은 순' },
+  {
+    id: 'closing',
+    label: '마감 임박 순',
+    // 이미 마감(음수)·미상은 뒤로
+    cmp: auction((a, b) => closeKey(a) - closeKey(b)),
+  },
+  { id: 'bidAsc', label: '최저가 낮은 순', cmp: auction((a, b) => a.minBid - b.minBid) },
+  { id: 'bidDesc', label: '최저가 높은 순', cmp: auction((a, b) => b.minBid - a.minBid) },
+  { id: 'fail', label: '유찰 많은 순', cmp: auction((a, b) => b.failCount - a.failCount) },
+  { id: 'new', label: '신규 먼저', cmp: auction((a, b) => Number(b.isNew) - Number(a.isNew)) },
+]
+
+function closeKey(a: VisibleAuction): number {
+  return a.daysToClose === null || a.daysToClose < 0 ? Number.MAX_SAFE_INTEGER : a.daysToClose
+}
 
 const UNIT_LABEL: Record<PropertyType, string> = {
   apt: '단지',
@@ -108,7 +145,17 @@ export default function ListPanel({
   selectedId,
   onSelect,
   onHover,
+  onResetFilters,
 }: Props) {
+  // App 이 유형별로 key 를 달아 주므로 유형이 바뀌면 정렬·펼침이 기본값으로 돌아간다.
+  const sorts = type === 'auction' ? AUCTION_SORTS : TRADE_SORTS
+  const [sortId, setSortId] = useState(sorts[0].id)
+  const [limit, setLimit] = useState(PAGE)
+  const sorted = useMemo(() => {
+    const cmp = sorts.find((s) => s.id === sortId)?.cmp
+    return cmp ? [...items].sort(cmp) : items
+  }, [items, sorts, sortId])
+
   if (zoomedOut) {
     return (
       <div className="list-empty">
@@ -123,6 +170,11 @@ export default function ListPanel({
       <div className="list-empty">
         <p>이 영역에 조건을 만족하는 물건이 없습니다.</p>
         <p className="hint">지도를 옮기거나 필터를 완화해 보세요.</p>
+        {onResetFilters && (
+          <button type="button" className="list-reset" onClick={onResetFilters}>
+            필터 초기화
+          </button>
+        )}
       </div>
     )
   }
@@ -130,11 +182,27 @@ export default function ListPanel({
   return (
     <>
       <div className="list-head">
-        이 영역 <b>{items.length.toLocaleString()}</b>개 {UNIT_LABEL[type]}
-        {items.length > PAGE && <span className="hint"> · 상위 {PAGE}개 표시</span>}
+        <span>
+          이 영역 <b>{items.length.toLocaleString()}</b>개 {UNIT_LABEL[type]}
+        </span>
+        <select
+          className="list-sort"
+          value={sortId}
+          aria-label="목록 정렬"
+          onChange={(e) => {
+            setSortId(e.target.value)
+            setLimit(PAGE)
+          }}
+        >
+          {sorts.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label}
+            </option>
+          ))}
+        </select>
       </div>
       <ul className="list" onMouseLeave={() => onHover(null)}>
-        {items.slice(0, PAGE).map((item) => (
+        {sorted.slice(0, limit).map((item) => (
           <li key={item.id}>
             <button
               type="button"
@@ -146,6 +214,13 @@ export default function ListPanel({
             </button>
           </li>
         ))}
+        {sorted.length > limit && (
+          <li>
+            <button type="button" className="list-more" onClick={() => setLimit((n) => n + PAGE)}>
+              더 보기 ({limit.toLocaleString()} / {sorted.length.toLocaleString()})
+            </button>
+          </li>
+        )}
       </ul>
     </>
   )

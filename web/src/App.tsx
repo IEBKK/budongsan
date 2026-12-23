@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import FilterBar from './components/Filters'
 import ListPanel from './components/ListPanel'
 import MapView from './components/MapView'
@@ -11,7 +11,8 @@ import {
 } from './hooks/useVisibleData'
 import { fetchMeta, fetchScreener } from './lib/api'
 import { track } from './lib/analytics'
-import { DEFAULT_FILTERS, resetForType } from './lib/filter'
+import { DEFAULT_FILTERS, isDefaultFilters, resetForType } from './lib/filter'
+import { buildHash, parseHash } from './lib/urlState'
 import type { TabId, Filters, Meta, PropertyType, ScreenerFile, SearchItem, VisibleItem } from './types'
 
 // 상세 패널은 recharts 를 끌고 오므로 초기 번들에서 분리한다 (NFR: 초기 로딩 < 3초).
@@ -100,8 +101,10 @@ export default function App() {
   }, [ownerMode])
   const [bootError, setBootError] = useState<string | null>(null)
 
+  // 주소 해시로 들어온 경우(새로고침·공유 링크) 그 화면에서 시작한다.
+  const [initialUrl] = useState(() => parseHash(window.location.hash))
   // 첫화면: 지도 대신 검색창 중심의 심플 랜딩. 검색·바로가기로 진입한다.
-  const [home, setHome] = useState(true)
+  const [home, setHome] = useState(!initialUrl.tab)
   // 첫화면 시장 요약 카드용 — 오늘의 픽 한 줄을 위해 스크리너를 가볍게 받아둔다(캐시됨).
   const [screener, setScreener] = useState<ScreenerFile | null>(null)
   useEffect(() => {
@@ -110,7 +113,7 @@ export default function App() {
       .then(setScreener)
       .catch(() => {}) // 요약 카드는 부가 정보 — 실패해도 첫화면은 뜬다.
   }, [home, screener])
-  const [type, setType] = useState<TabId>('apt')
+  const [type, setType] = useState<TabId>(initialUrl.tab ?? 'apt')
   // 스크리너·코칭 탭에서는 지도 훅이 아파트 기준으로 대기한다 (화면에는 안 보임)
   const isPanelTab = type === 'screener' || type === 'coach'
   const dataType: PropertyType = isPanelTab ? 'apt' : (type as PropertyType)
@@ -118,10 +121,15 @@ export default function App() {
   const [view, setView] = useState<ViewState | null>(null)
   const [selected, setSelected] = useState<VisibleItem | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
-  const [pendingPick, setPendingPick] = useState<string | null>(null)
+  const [pendingPick, setPendingPick] = useState<string | null>(initialUrl.sel ?? null)
   const [flyTo, setFlyTo] = useState<{ lat: number; lng: number; zoom: number; key: number } | null>(null)
   const [highlight, setHighlight] = useState<{ lat: number; lng: number; label: string; key: number } | null>(null)
   const [mobilePane, setMobilePane] = useState<'map' | 'list'>('map')
+  // 지도는 탭을 오갈 때마다 새로 만들어지므로, 마지막 위치(없으면 주소의 위치)에서 다시 시작한다.
+  const mapStart =
+    view ?? (initialUrl.lat !== undefined ? { lat: initialUrl.lat, lng: initialUrl.lng!, zoom: initialUrl.zoom! } : null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [locating, setLocating] = useState(false)
 
   useEffect(() => {
     fetchMeta()
@@ -191,6 +199,8 @@ export default function App() {
     (next: TabId) => {
       setType(next)
       setSelected(null)
+      setPendingPick(null)
+      setFlyTo(null) // 지난 이동 요청이 지도 재생성 때 다시 적용되지 않도록
       setHighlight(null) // 탭을 직접 바꾸면 추천 강조 해제
       // 가격·면적 조건은 유형마다 단위와 구간이 달라 그대로 넘기면 결과가 0건이 된다.
       setFilters((f) => resetForType(f))
@@ -212,9 +222,118 @@ export default function App() {
   const goHome = useCallback(() => {
     setHome(true)
     setSelected(null)
+    setPendingPick(null)
+    setFlyTo(null)
     setHighlight(null)
     track('home_return')
   }, [])
+
+  // ── 주소 해시 동기화 ──────────────────────────────────────
+  // 첫화면↔탭 이동은 기록을 쌓아(pushState) 브라우저·휴대폰 뒤로가기로 돌아갈 수 있게 하고,
+  // 지도 이동·물건 선택은 현재 기록만 고쳐(replaceState) 뒤로가기가 지도 이동마다 걸리지 않게 한다.
+  const pageKeyRef = useRef(home ? 'home' : type)
+  const typeRef = useRef(type)
+  typeRef.current = type
+  useEffect(() => {
+    const tab = home ? null : type
+    const mapTab = tab !== null && tab !== 'screener' && tab !== 'coach'
+    if (mapTab && !view) return // 지도가 첫 위치를 알려오기 전엔 주소를 건드리지 않는다
+    const hash = buildHash({
+      tab,
+      lat: view?.lat,
+      lng: view?.lng,
+      zoom: view?.zoom,
+      sel: selected?.id ?? pendingPick ?? undefined,
+    })
+    const url = window.location.pathname + window.location.search + hash
+    const key = tab ?? 'home'
+    if (key !== pageKeyRef.current) {
+      pageKeyRef.current = key
+      window.history.pushState(null, '', url)
+    } else if (url !== window.location.pathname + window.location.search + window.location.hash) {
+      window.history.replaceState(null, '', url)
+    }
+  }, [home, type, view, selected, pendingPick])
+
+  useEffect(() => {
+    const onPop = () => {
+      const s = parseHash(window.location.hash)
+      pageKeyRef.current = s.tab ?? 'home'
+      setSelected(null)
+      setHighlight(null)
+      setPendingPick(s.sel ?? null)
+      if (!s.tab) {
+        setHome(true)
+        setFlyTo(null)
+        return
+      }
+      setHome(false)
+      if (s.tab !== typeRef.current) {
+        setType(s.tab)
+        setFilters((f) => resetForType(f))
+      }
+      setFlyTo(s.lat !== undefined ? { lat: s.lat, lng: s.lng!, zoom: s.zoom!, key: Date.now() } : null)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // Esc 로 상세 닫기 (입력 중일 때는 입력창이 먼저 처리)
+  useEffect(() => {
+    if (!selected) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      const t = e.target as HTMLElement | null
+      if (t && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName)) return
+      setSelected(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected])
+
+  // 안내 문구는 잠깐 보였다가 사라진다.
+  useEffect(() => {
+    if (!notice) return
+    const t = setTimeout(() => setNotice(null), 3500)
+    return () => clearTimeout(t)
+  }, [notice])
+
+  const onLocateMe = useCallback(() => {
+    if (!navigator.geolocation) {
+      setNotice('이 브라우저는 위치 확인을 지원하지 않습니다')
+      return
+    }
+    setLocating(true)
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocating(false)
+        const { latitude: lat, longitude: lng } = pos.coords
+        // 국내 데이터만 있으므로 국외 위치로는 이동하지 않는다.
+        if (lat < 32 || lat > 39.5 || lng < 124 || lng > 132.5) {
+          setNotice('현재 위치가 국내가 아니어서 이동하지 않았습니다')
+          return
+        }
+        setFlyTo({ lat, lng, zoom: 15, key: Date.now() })
+        setMobilePane('map')
+        track('locate_me')
+      },
+      (err) => {
+        setLocating(false)
+        setNotice(
+          err.code === err.PERMISSION_DENIED
+            ? '위치 권한이 꺼져 있습니다 — 브라우저 설정에서 허용해 주세요'
+            : '현재 위치를 찾지 못했습니다',
+        )
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    )
+  }, [])
+
+  const filtersActive = !isPanelTab && !isDefaultFilters(filters, dataType)
+  const resetFilters = useCallback(() => {
+    setFilters((f) => ({ ...DEFAULT_FILTERS, months: dataType === 'auction' ? f.months : DEFAULT_FILTERS.months }))
+    track('filter_reset')
+  }, [dataType])
 
   const zoomedOut = type !== 'auction' && (!view || view.zoom <= REGION_ZOOM_MAX)
 
@@ -425,7 +544,13 @@ export default function App() {
       </nav>
 
       {!isPanelTab && (
-        <FilterBar type={dataType} value={filters} months={meta?.months ?? []} onChange={setFilters} />
+        <FilterBar
+          type={dataType}
+          value={filters}
+          months={meta?.months ?? []}
+          onChange={setFilters}
+          onReset={filtersActive ? resetFilters : undefined}
+        />
       )}
 
       {activeTab?.note && (
@@ -449,8 +574,8 @@ export default function App() {
       <div className={`content pane-${mobilePane}`}>
         <div className="map-wrap">
           <MapView
-            center={KOREA}
-            zoom={7}
+            center={mapStart ? [mapStart.lat, mapStart.lng] : KOREA}
+            zoom={mapStart ? mapStart.zoom : 7}
             type={dataType}
             regions={nation}
             items={items}
@@ -464,6 +589,25 @@ export default function App() {
           />
           {(loading || pendingRegions > 0) && <div className="map-loading">데이터 불러오는 중…</div>}
           {(error || nationError) && <div className="map-error">{error ?? nationError}</div>}
+          {notice && !error && !nationError && (
+            <div className="map-notice" role="status">
+              {notice}
+            </div>
+          )}
+          <button
+            type="button"
+            className={`locate-btn${locating ? ' busy' : ''}`}
+            onClick={onLocateMe}
+            disabled={locating}
+            title="내 위치로 이동"
+            aria-label="내 위치로 이동"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+              <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
+              <circle cx="12" cy="12" r="2.6" fill="currentColor" />
+              <path d="M12 1.5v4M12 18.5v4M1.5 12h4M18.5 12h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
 
         <section className="side" aria-label="물건 목록">
@@ -471,6 +615,7 @@ export default function App() {
             {zoomedOut ? '전국 시군구 요약' : regionNames || '현재 영역'}
           </div>
           <ListPanel
+            key={dataType}
             type={dataType}
             items={items}
             loading={loading}
@@ -478,6 +623,7 @@ export default function App() {
             selectedId={selected?.id ?? null}
             onSelect={onSelect}
             onHover={setHoveredId}
+            onResetFilters={filtersActive ? resetFilters : undefined}
           />
         </section>
 

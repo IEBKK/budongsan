@@ -111,8 +111,11 @@ export default function MapView(props: Props) {
 
     const emit = () => {
       const b = map.getBounds()
+      const c = map.getCenter()
       cb.current.onViewChange({
         zoom: map.getZoom(),
+        lat: c.lat,
+        lng: c.lng,
         north: b.getNorth(),
         south: b.getSouth(),
         east: b.getEast(),

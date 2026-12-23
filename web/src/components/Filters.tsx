@@ -5,6 +5,8 @@ interface Props {
   value: Filters
   months: string[]
   onChange: (next: Filters) => void
+  /** 기본값과 다를 때만 넘어온다 — 있으면 '초기화' 버튼을 보여준다 */
+  onReset?: () => void
 }
 
 const PERIODS = [1, 3, 6, 12]
@@ -95,8 +97,13 @@ function indexOfRange(ranges: Range[], min: number | null, max: number | null) {
   return i < 0 ? 0 : i
 }
 
-export default function FilterBar({ type, value, months, onChange }: Props) {
+export default function FilterBar({ type, value, months, onChange, onReset }: Props) {
   const prices = PRICE_RANGES[type]
+  const reset = onReset && (
+    <button type="button" className="filter-reset" onClick={onReset} title="모든 조건을 기본값으로">
+      ↺ 초기화
+    </button>
+  )
 
   if (type === 'auction') {
     return (
@@ -159,6 +166,7 @@ export default function FilterBar({ type, value, months, onChange }: Props) {
             ))}
           </select>
         </label>
+        {reset}
       </div>
     )
   }
@@ -215,6 +223,7 @@ export default function FilterBar({ type, value, months, onChange }: Props) {
           ))}
         </select>
       </label>
+      {reset}
     </div>
   )
 }
