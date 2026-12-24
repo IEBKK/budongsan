@@ -292,10 +292,68 @@ def test_stale_regions() -> None:
                 os.environ["TARGET_REGIONS"] = saved_env
 
 
+def test_pick_tracker() -> None:
+    from .. import tracker
+
+    regions = tracker.region_index([{"code": "41410", "sido": "경기도", "name": "군포시"}])
+    deal = lambda ym, day, amt, area=84.92: {"ym": ym, "day": day, "amount": amt, "area": area}
+    trade = {
+        "months": ["202610", "202611", "202612"],
+        "items": [{"name": "솔파크", "umd": "당정동", "deals": [
+            deal("202610", 26, 32500), deal("202611", 1, 51000), deal("202611", 5, 52000),
+        ]}],
+    }
+    files = {("apt", "41410"): trade}
+    load = lambda kind, code: files.get((kind, code))
+    urgent = {"kind": "apt", "kindLabel": "아파트 급매", "title": "솔파크", "sub": "경기도 군포시 당정동 · 84.92㎡ 4층",
+              "metrics": [["거래가", "3.25억"], ["시세 기준", "5.14억"], ["거래일", "2026.10.26"]],
+              "lat": 37.3, "lng": 126.9}
+    auction = {"kind": "auction", "kindLabel": "공매", "title": "상가 101호", "sub": "",
+               "analysis": {"evidence": [["관리번호", "2026-0001-000001"]]}, "lat": 37.5, "lng": 127.0}
+    lot = {"name": "상가 101호", "extra": {"mgmtNo": "2026-0001-000001"}, "minBid": 5000, "appraisal": 10000,
+           "bidRate": 50.0, "failCount": 3, "status": "입찰준비중", "closeAt": "2026-12-10T17:00"}
+    state = {"version": 1, "picks": {}}
+    d0 = date(2026, 12, 1)
+    n = tracker.register(state, [urgent, auction], "apt", d0, regions, load, tracker.auction_index([lot]))
+    check("[실적] 등록", n, 2)
+    rec = state["picks"]["2026-12-01|apt"]
+    check("[실적] 지역 코드·면적", (rec["regionCode"], rec["area"], rec["amount"]), ("41410", 84.92, 32500.0))
+    check("[실적] 추천 당시 거래는 표본 제외", len(rec["known"]), 3)
+    check("[실적] 같은 날 재실행은 그대로", tracker.register(state, [urgent], "apt", d0, regions, load, {}), 0)
+
+    # 새 거래 1건 — 아직 판정 보류
+    trade["items"][0]["deals"].append(deal("202612", 3, 50000))
+    tracker.observe_urgent(state, load, date(2026, 12, 8))
+    check("[실적] 새 거래 1건은 대기", tracker._urgent_view(rec)["status"], "pending")
+    # 2건째 — 중위 49,500 → 격차 유지율 (49500-32500)/(51400-32500) = 90%
+    trade["items"][0]["deals"].append(deal("202612", 9, 49000))
+    tracker.observe_urgent(state, load, date(2026, 12, 15))
+    v = tracker._urgent_view(rec)
+    check("[실적] 할인 확인", (v["status"], v["followN"], v["retention"]), ("confirmed", 2, 90))
+    # 추천 거래가 창 안에서 사라지면 계약 해제
+    trade["items"][0]["deals"] = [x for x in trade["items"][0]["deals"] if x["amount"] != 32500]
+    tracker.observe_urgent(state, load, date(2026, 12, 16))
+    check("[실적] 계약 해제", tracker._urgent_view(rec)["status"], "cancelled")
+
+    a = state["picks"]["2026-12-01|auction"]
+    tracker.observe_auction(state, tracker.auction_index([lot]), d0)
+    tracker.observe_auction(state, tracker.auction_index([{**lot, "minBid": 4500, "failCount": 4}]), date(2026, 12, 5))
+    check("[실적] 공매 유찰 이력", [o[1:3] for o in a["obs"]], [[5000, 3], [4500, 4]])
+    tracker.observe_auction(state, {"other": lot}, date(2026, 12, 8))
+    check("[실적] 마감 전 사라짐 → 취소 추정", tracker._auction_view(a)["status"], "withdrawn")
+    tracker.observe_auction(state, tracker.auction_index([{**lot, "minBid": 4500, "failCount": 4}]), date(2026, 12, 9))
+    check("[실적] 다시 나타나면 진행 중", tracker._auction_view(a)["status"], "open")
+    tracker.observe_auction(state, {"other": lot}, date(2026, 12, 11))
+    v = tracker._auction_view(a)
+    check("[실적] 마감 뒤 사라짐 → 낙찰 추정", (v["status"], v["extraFails"], v["lastRate"]), ("closed", 1, 45.0))
+    perf = tracker.build_performance(state, date(2026, 12, 16))
+    check("[실적] 요약 집계", (perf["total"], perf["urgent"]["cancelled"], perf["auction"]["closed"]), (2, 1, 1))
+
+
 def main() -> int:
     for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
                test_zero_deal_guard, test_search_index, test_auction_shards,
-               test_stale_regions):
+               test_stale_regions, test_pick_tracker):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")
