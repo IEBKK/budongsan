@@ -276,6 +276,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="캐시된 근사 좌표를 정밀 좌표로 재조회 (지오코딩 키를 새로 넣은 직후 1회)",
     )
+    parser.add_argument(
+        "--no-track",
+        action="store_true",
+        help="추천 실적 추적(performance.json) 생략 — 권역 수집 잡 용. 실적은 전국 조립(assemble)에서 한 번만 갱신한다",
+    )
     args = parser.parse_args(argv)
 
     if args.regions:
@@ -415,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     from . import screener as screener_mod
 
     print("\n[스크리너] 급매·공매 수익 기회")
-    _, size = screener_mod.build_screener(now.date())
+    _, size = screener_mod.build_screener(now.date(), track=not args.no_track)
     total_bytes += size
 
     # 검색 유입용 시군구 정적 페이지 + sitemap (SEO)
