@@ -180,7 +180,7 @@ jobs:
           KAKAO_REST_KEY: ${{ secrets.KAKAO_REST_KEY }}
           TARGET_REGIONS: ${{ matrix.prefixes }}
           ROLLING_MONTHS: '3'
-        run: python -m pipeline.build --types apt,commercial,land ${{ inputs.refresh_approx && '--refresh-approx' || '' }}
+        run: python -m pipeline.build --types apt,commercial,land --no-track ${{ inputs.refresh_approx && '--refresh-approx' || '' }}
 
       - uses: actions/upload-artifact@v7
         if: steps.target.outputs.run == 'true'

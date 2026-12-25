@@ -885,7 +885,7 @@ def _daily_picks(urgent: list[dict], auction_top: list[dict], today: date) -> tu
     return picks, raws
 
 
-def build_screener(today: date) -> tuple[dict | None, int]:
+def build_screener(today: date, track: bool = True) -> tuple[dict | None, int]:
     """screener.json 생성. (요약 dict, 파일 크기) — 입력 부족 시 (None, 0)."""
     out_dir = config.OUT_DIR
     if not auction_store.exists() or not any((out_dir / "apt").glob("*.json")):
@@ -930,6 +930,9 @@ def build_screener(today: date) -> tuple[dict | None, int]:
     print(f"  스크리너: 급매 {len(urgent)}건 / 공매 적격 {len(scored)}건 / {size/1024:.1f} KB")
 
     # 추천 실적 추적 — 오늘 추천 등록 + 지난 추천의 결과 관찰 (performance.json)
+    # 권역 수집 잡(track=False)은 건너뛴다: 그 결과는 아티팩트에 담기지 않아 버려진다.
+    if not track:
+        return payload, size
     from . import tracker
 
     try:
