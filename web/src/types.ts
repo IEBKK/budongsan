@@ -1,7 +1,7 @@
 export type PropertyType = 'apt' | 'commercial' | 'land' | 'auction'
 export type TradeType = Exclude<PropertyType, 'auction'>
 /** 탭 = 물건 유형 + 수익 스크리너 */
-export type TabId = PropertyType | 'screener' | 'coach' | 'performance'
+export type TabId = PropertyType | 'screener' | 'coach' | 'performance' | 'trend'
 
 export interface ScreenerUrgentRow {
   kind: TradeType
@@ -428,4 +428,100 @@ export interface PerformanceFile {
   monthly: PerformanceMonth[]
   picks: PerformancePick[]
   method: { confirmRetention: number; minFollow: number; urgentTrackDays: number; auctionTrackDays: number }
+}
+
+// ── 동향·전망 (trend.json) ─────────────────────────────────
+export type TrendTier = 'strong' | 'up' | 'neutral' | 'weak' | 'down'
+
+export interface TrendNationMonth {
+  ym: string
+  provisional: boolean
+  index: number
+  chg?: number | null
+  cells?: number
+  upShare?: number | null
+  apt: { count: number }
+  commercial: { count: number }
+  land: { count: number }
+}
+
+export interface TrendSido {
+  sido: string
+  regions: number
+  chg3: number | null
+  lastChg: number | null
+  cells: number
+  upShare: number | null
+  volChg: number | null
+  avgScore: number | null
+  strong: number
+  count: number
+}
+
+export interface TrendRegionMonth {
+  ym: string
+  chg: number | null
+  cells: number
+  count: number
+}
+
+export interface TrendRegion {
+  code: string
+  sido: string
+  name: string
+  lat: number
+  lng: number
+  monthly: TrendRegionMonth[]
+  chg3: number | null
+  lastChg: number | null
+  lastCells: number
+  volChg: number | null
+  score: number | null
+  rank: number | null
+  tier: TrendTier | null
+  own: number | null
+  nbr: number | null
+  nbrCount: number
+}
+
+export interface TrendTrack {
+  signalYm: string
+  targetYm: string
+  provisional: boolean
+  pending: boolean
+  regions: number
+  top: string[]
+  n?: number
+  topN?: number
+  topUp?: number
+  botUp?: number
+  allUp?: number
+  topMedian?: number
+  botMedian?: number
+  allMedian?: number
+  ic?: number | null
+}
+
+export interface TrendFile {
+  generatedAt: string
+  signalMonth: string
+  targetMonth: string
+  provisionalFrom: string
+  months: string[]
+  recent: string[]
+  nation: TrendNationMonth[]
+  sido: TrendSido[]
+  regions: TrendRegion[]
+  track: TrendTrack[]
+  backtest: {
+    tests: number
+    finalOnly: boolean
+    topUp: number | null
+    botUp: number | null
+    allUp: number | null
+    topMedian: number | null
+    botMedian: number | null
+    ic: number | null
+  }
+  method: { price: string; aggregate: string; score: string; minCells: number; neighborKm: number }
 }

@@ -20,6 +20,7 @@ const DetailPanel = lazy(() => import('./components/DetailPanel'))
 const ScreenerPanel = lazy(() => import('./components/ScreenerPanel'))
 const CoachPanel = lazy(() => import('./components/CoachPanel'))
 const PerformancePanel = lazy(() => import('./components/PerformancePanel'))
+const TrendPanel = lazy(() => import('./components/TrendPanel'))
 
 const TABS: { id: TabId; label: string; note?: string }[] = [
   { id: 'apt', label: '아파트' },
@@ -29,6 +30,7 @@ const TABS: { id: TabId; label: string; note?: string }[] = [
   { id: 'screener', label: '수익 스크리너', note: '스크리닝 결과이며 투자 권유가 아닙니다 — 입찰·매수 전 원출처 확인 필수' },
   { id: 'coach', label: '오늘의 코칭', note: '교육용 코칭 콘텐츠이며 투자 권유가 아닙니다 — 판단과 책임은 본인에게 있습니다' },
   { id: 'performance', label: '추천 실적', note: '지난 추천의 사후 결과 집계 — 과거 실적이 미래 수익을 보장하지 않습니다' },
+  { id: 'trend', label: '동향·전망', note: '실거래 기반 통계 분석 — 상승 신호는 상대 순위이며 미래 가격을 보장하지 않습니다' },
 ]
 
 // 전국 수집이므로 한반도 남부 전체가 보이는 시점에서 시작한다.
@@ -43,6 +45,7 @@ const HOME_CATS: { id: TabId; label: string; desc: string }[] = [
   { id: 'screener', label: '수익 스크리너', desc: '급매 · 저평가 · 공매 랭킹' },
   { id: 'coach', label: '오늘의 코칭', desc: '오늘의 1픽 단계별 안내' },
   { id: 'performance', label: '추천 실적', desc: '지난 추천의 낙찰·시세 결과' },
+  { id: 'trend', label: '동향·전망', desc: '지역별 시세 흐름과 상승 신호' },
 ]
 
 // 첫화면 이용 안내 — 처음 방문한 사람이 화면 흐름(검색→지도→상세→랭킹)을 그대로 따라가게.
@@ -118,7 +121,7 @@ export default function App() {
   }, [home, screener])
   const [type, setType] = useState<TabId>(initialUrl.tab ?? 'apt')
   // 스크리너·코칭 탭에서는 지도 훅이 아파트 기준으로 대기한다 (화면에는 안 보임)
-  const isPanelTab = type === 'screener' || type === 'coach' || type === 'performance'
+  const isPanelTab = type === 'screener' || type === 'coach' || type === 'performance' || type === 'trend'
   const dataType: PropertyType = isPanelTab ? 'apt' : (type as PropertyType)
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS)
   const [view, setView] = useState<ViewState | null>(null)
@@ -185,11 +188,11 @@ export default function App() {
 
   // 스크리너 행 클릭 → 해당 유형 탭으로 전환하고 지도를 그 위치로 보낸다.
   const onLocateFromScreener = useCallback(
-    (lat: number, lng: number, tab: PropertyType, label?: string) => {
+    (lat: number, lng: number, tab: PropertyType, label?: string, zoom = 16) => {
       setType(tab)
       setSelected(null)
       setFilters((f) => resetForType(f))
-      setFlyTo({ lat, lng, zoom: 16, key: Date.now() })
+      setFlyTo({ lat, lng, zoom, key: Date.now() })
       // 추천 상세에서 넘어온 경우 그 물건을 전용 색 마커로 강조한다.
       setHighlight(label ? { lat, lng, label, key: Date.now() } : null)
       setMobilePane('map')
@@ -239,7 +242,7 @@ export default function App() {
   typeRef.current = type
   useEffect(() => {
     const tab = home ? null : type
-    const mapTab = tab !== null && tab !== 'screener' && tab !== 'coach' && tab !== 'performance'
+    const mapTab = tab !== null && tab !== 'screener' && tab !== 'coach' && tab !== 'performance' && tab !== 'trend'
     if (mapTab && !view) return // 지도가 첫 위치를 알려오기 전엔 주소를 건드리지 않는다
     const hash = buildHash({
       tab,
@@ -445,7 +448,9 @@ export default function App() {
           <nav className="home-cats" aria-label="바로가기">
             {HOME_CATS.map((c) => {
               const ready =
-                c.id === 'screener' || c.id === 'coach' || c.id === 'performance'
+                c.id === 'trend'
+                  ? Boolean(meta?.types.apt)
+                  : c.id === 'screener' || c.id === 'coach' || c.id === 'performance'
                   ? Boolean(meta?.types.apt && meta?.types.auction)
                   : (meta?.types[c.id] ?? false)
               const n = countOf(c.id)
@@ -527,7 +532,9 @@ export default function App() {
       <nav className="tabs" aria-label="물건 유형">
         {TABS.map((t) => {
           const ready =
-            t.id === 'screener' || t.id === 'coach' || t.id === 'performance'
+            t.id === 'trend'
+              ? Boolean(meta?.types.apt)
+              : t.id === 'screener' || t.id === 'coach' || t.id === 'performance'
               ? Boolean(meta?.types.apt && meta?.types.auction)
               : (meta?.types[t.id] ?? false)
           return (
@@ -572,6 +579,10 @@ export default function App() {
       ) : type === 'performance' ? (
         <Suspense fallback={<div className="screener"><p className="scr-loading">추천 실적 불러오는 중…</p></div>}>
           <PerformancePanel onLocate={onLocateFromScreener} />
+        </Suspense>
+      ) : type === 'trend' ? (
+        <Suspense fallback={<div className="screener"><p className="scr-loading">동향 분석 불러오는 중…</p></div>}>
+          <TrendPanel onLocate={onLocateFromScreener} />
         </Suspense>
       ) : type === 'coach' ? (
         <Suspense fallback={<div className="coach"><p className="scr-loading">오늘의 코칭 불러오는 중…</p></div>}>
