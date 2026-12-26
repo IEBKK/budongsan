@@ -33,6 +33,14 @@ TRADE_TYPES = {
 ALL_TYPES = [*TRADE_TYPES, "auction"]
 
 
+def _read_json(path):
+    """없거나 깨진 파일은 None."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def write_json(path, payload) -> int:
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
@@ -279,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--no-track",
         action="store_true",
-        help="추천 실적 추적(performance.json) 생략 — 권역 수집 잡 용. 실적은 전국 조립(assemble)에서 한 번만 갱신한다",
+        help="추천 실적·동향 분석 누적 생략 — 권역 수집 잡 용. 전국 조립(assemble)에서 한 번만 갱신한다",
     )
     args = parser.parse_args(argv)
 
@@ -422,6 +430,21 @@ def main(argv: list[str] | None = None) -> int:
     print("\n[스크리너] 급매·공매 수익 기회")
     _, size = screener_mod.build_screener(now.date(), track=not args.no_track)
     total_bytes += size
+
+    # 동향 분석·상승 신호 — 월별 지표를 trend_history.json 에 누적 (전국 조립에서만)
+    if not args.no_track and summaries.get("apt"):
+        from . import trends as trends_mod
+
+        print("\n[동향] 전국·시도·시군구 동향과 상승 신호")
+        try:
+            trends_mod.update(
+                now.date(),
+                summaries["apt"],
+                lambda kind, code: _read_json(config.OUT_DIR / kind / f"{code}.json"),
+                list(meta.get("months") or months),
+            )
+        except Exception as exc:  # 분석이 깨져도 데이터 배포는 막지 않는다
+            print(f"  [warn] 동향 분석 실패: {exc!r}", file=sys.stderr)
 
     # 검색 유입용 시군구 정적 페이지 + sitemap (SEO)
     from . import seo as seo_mod

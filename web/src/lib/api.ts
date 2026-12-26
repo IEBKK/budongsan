@@ -10,6 +10,7 @@ import type {
   SearchShard,
   TradeFile,
   TradeType,
+  TrendFile,
 } from '../types'
 
 const BASE = `${import.meta.env.BASE_URL}data/`.replace(/\/{2,}/g, '/')
@@ -85,3 +86,4 @@ export function peekRegion(kind: TradeType, code: string): TradeFile | undefined
 }
 
 export const fetchPerformance = () => load<PerformanceFile>('performance.json')
+export const fetchTrend = () => load<TrendFile>('trend.json')

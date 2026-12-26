@@ -350,10 +350,61 @@ def test_pick_tracker() -> None:
     check("[실적] 요약 집계", (perf["total"], perf["urgent"]["cancelled"], perf["auction"]["closed"]), (2, 1, 1))
 
 
+def test_trends() -> None:
+    import math
+    from datetime import date
+
+    from pipeline import trends
+
+    def apt_doc(prices):  # prices: {ym: [가격(84㎡)]}
+        deals = [{"ym": ym, "amount": a, "area": 84.0} for ym, v in prices.items() for a in v]
+        return {"items": [{"id": "c1", "deals": deals}, {"id": "c2", "deals": deals},
+                          {"id": "c3", "deals": deals}]}
+
+    months = ["202609", "202610", "202611"]
+    w = trends.region_window({"apt": apt_doc({"202609": [100000], "202610": [110000], "202611": [110000]})}, months)
+    check("[동향] 동일 단지 변동 10%", round(100 * (math.exp(w["pairs"]["202610"]["chg"]) - 1), 1), 10.0)
+    check("[동향] 보합 0%", w["pairs"]["202611"]["chg"], 0.0)
+    check("[동향] 비교 칸 수", w["pairs"]["202610"]["n"], 3)
+    check("[동향] 거래량", w["apt"]["202610"]["count"], 3)
+    few = trends.region_window({"apt": {"items": [{"id": "c1", "deals": [
+        {"ym": "202609", "amount": 1, "area": 1}, {"ym": "202610", "amount": 2, "area": 1}]}]}}, months)
+    check("[동향] 칸 3개 미만이면 변동 없음", few["pairs"]["202610"]["chg"], None)
+
+    # 창 밖 달은 보존, 창 안 달은 덮어쓰기
+    h = {"version": 1, "regions": {}, "predictions": {}}
+    trends.merge_window(h, "11110", {"apt": {"202608": {"count": 5}}, "pairs": {"202608": {"chg": 0.1, "n": 9}}})
+    trends.merge_window(h, "11110", w)
+    check("[동향] 창 밖 달 보존", h["regions"]["11110"]["pairs"]["202608"]["n"], 9)
+    check("[동향] 창 안 달 갱신", h["regions"]["11110"]["pairs"]["202610"]["n"], 3)
+
+    # 점수·채점: 자체 모멘텀이 클수록 다음 달도 더 오르는 가상 데이터
+    h = {"version": 1, "regions": {}, "predictions": {}}
+    regions = []
+    for i in range(40):
+        code = f"{10000 + i}"
+        regions.append({"code": code, "sido": "가도", "name": f"구{i}", "lat": 36 + i * 0.5, "lng": 127.0})
+        m = (i - 20) / 1000
+        h["regions"][code] = {"apt": {ym: {"count": 30} for ym in ["202609", "202610", "202611", "202612"]},
+                              "pairs": {"202610": {"chg": m, "n": 20}, "202611": {"chg": m, "n": 20},
+                                        "202612": {"chg": m, "n": 20}}}
+    pay = trends.build_payload(h, date(2026, 12, 15), regions)
+    check("[동향] 신호 달 = 지난 달", pay["signalMonth"], "202611")
+    top = min(pay["regions"], key=lambda r: r["rank"] or 999)
+    check("[동향] 1위 = 모멘텀 최대", top["code"], "10039")
+    check("[동향] 상위 등급", top["tier"], "strong")
+    t = [x for x in pay["track"] if x["signalYm"] == "202611"][0]
+    check("[동향] 채점 상위20% 상승", t["topUp"], 100.0)
+    check("[동향] 채점 하위20% 상승", t["botUp"], 0.0)
+    check("[동향] 순위 상관 1", t["ic"], 1.0)
+    check("[동향] 예측 기록 저장", "202611" in h["predictions"], True)
+    check("[동향] 전국 지수 기준 100", pay["nation"][0]["index"], 100.0)
+
+
 def main() -> int:
     for fn in (test_apt, test_commercial, test_land, test_auction, test_shared, test_geocode_retry,
                test_zero_deal_guard, test_search_index, test_auction_shards,
-               test_stale_regions, test_pick_tracker):
+               test_stale_regions, test_pick_tracker, test_trends):
         fn()
     if failures:
         print(f"FAIL ({len(failures)}건)")
